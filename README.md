@@ -6,12 +6,16 @@ It is not affiliated with or endorsed by the Livewire team. Early work in progre
 
 ## What works
 
-- Components as plain structs implementing `livewire::Component`
+- Components as plain structs implementing `livewire::Component`, with `boot`, `mount`, `render` and `call`
 - Signed snapshots in Livewire's wire format, the update endpoint, the client script tag
-- Method calls (`wire:click`), property updates (`wire:model`), `$set`, `$refresh`
+- Method calls (`wire:click`), property updates (`wire:model`), `$set`, `$refresh`, locked properties
+- Validation errors carried between requests, dispatched browser events, redirects, custom effects, responses without a re-render
+- The request's session from inside a component (`livewire::session()`)
 - `livewire::testing::test(..)` to drive a component in a test without a browser
 
-Not yet: lifecycle hooks beyond `mount`, events, redirects, validation errors, nested components, query string, file uploads, lazy loading, a macro for the method dispatch.
+`tests/transcript.rs` replays a session recorded from Livewire's PHP implementation: snapshot data, effects and HTML are identical.
+
+Not yet: nested components, query string, file uploads, lazy loading, navigate, polling, and a macro for the method dispatch.
 
 ## Try it
 
