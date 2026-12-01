@@ -1,4 +1,4 @@
-# Livewire for Laravel Rust (unofficial port, working title)
+# livewire-rust
 
 A Rust server for [Livewire](https://github.com/livewire/livewire) 4 on [Laravel Rust](https://laravel.com/rust/docs/installation). The browser side is Livewire's own JavaScript, unchanged (`crates/livewire/public`, MIT, from v4.4.10); this crate implements the server half of its wire protocol.
 

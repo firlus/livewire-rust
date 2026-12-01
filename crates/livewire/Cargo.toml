@@ -1,5 +1,5 @@
 [package]
-name = "livewire"
+name = "livewire-rust"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
@@ -7,6 +7,9 @@ license = "MIT"
 description = "A Livewire 4 server for Laravel Rust (unofficial, work in progress)."
 publish = false
 include = ["src/**", "public/**", "Cargo.toml"]
+
+[lib]
+name = "livewire"
 
 [dependencies]
 hex = "0.4"
