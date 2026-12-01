@@ -31,8 +31,8 @@ use laravel::{Result, abort_with};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::component::{AnyComponent, from_state, set_path};
-pub use crate::component::{Component, Context, unknown_method};
+use crate::component::{AnyComponent, ValidationFailed, from_state, set_path};
+pub use crate::component::{Component, Context, Effects, Errors, unknown_method};
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
 
 /// Where the client posts updates. Any path works: the client reads it from the script tag.
@@ -106,6 +106,8 @@ pub struct Updated {
     pub html: String,
     /// The return value of each call, in order.
     pub returns: Vec<Value>,
+    /// The validation errors the component holds after the update.
+    pub errors: Errors,
 }
 
 /// One method call requested by the browser.
@@ -124,7 +126,7 @@ impl Livewire {
         let id = laravel::str::random(20);
         let snapshot = Snapshot::new(&id, C::NAME, &AnyComponent::state(&component)?);
         let html = with_root_attributes(
-            &Component::render(&component, &Context { id: &id }).await?.to_string(),
+            &Component::render(&component, &Context { id: &id, errors: &Errors::new() }).await?.to_string(),
             &[
                 ("wire:snapshot", &snapshot.encode(&self.key)),
                 ("wire:effects", "{}"),
@@ -156,6 +158,7 @@ impl Livewire {
         }
         let mut component = hydrate(state)?;
 
+        let mut effects = Effects { errors: errors_in(&snapshot.memo) };
         let mut returns = Vec::with_capacity(calls.len());
         for call in calls {
             returns.push(match call.method.as_str() {
@@ -172,17 +175,33 @@ impl Livewire {
                 method if method.starts_with('$') => {
                     return Err(abort_with(404, format!("`{method}` is not supported yet.")));
                 }
-                method => component.call(method, &call.params).await?,
+                method => match component.call(method, &call.params, &mut effects).await {
+                    Ok(returned) => returned,
+                    Err(error) if error.is::<ValidationFailed>() => break,
+                    Err(error) => return Err(error),
+                },
             });
         }
 
         let id = snapshot.id().to_owned();
         let mut next = Snapshot::new(&id, &name, &component.state()?);
         next.memo = snapshot.memo;
-        let html = with_root_attributes(&component.render(&Context { id: &id }).await?.to_string(), &[("wire:id", &id), ("wire:name", &name)])?;
+        next.memo.insert("errors".into(), errors_for_memo(&effects.errors));
+        let context = Context { id: &id, errors: &effects.errors };
+        let html =
+            with_root_attributes(&component.render(&context).await?.to_string(), &[("wire:id", &id), ("wire:name", &name)])?;
 
-        Ok(Updated { encoded: next.encode(&self.key), snapshot: next, html, returns })
+        Ok(Updated { encoded: next.encode(&self.key), snapshot: next, html, returns, errors: effects.errors })
     }
+}
+
+/// The error bag stored in a snapshot's memo. Like PHP, an empty bag is `[]`.
+fn errors_in(memo: &Map<String, Value>) -> Errors {
+    memo.get("errors").and_then(|errors| serde_json::from_value(errors.clone()).ok()).unwrap_or_default()
+}
+
+fn errors_for_memo(errors: &Errors) -> Value {
+    if errors.is_empty() { json!([]) } else { json!(errors) }
 }
 
 /// Renders a component into a page. Call it from a handler and pass the result to a view.

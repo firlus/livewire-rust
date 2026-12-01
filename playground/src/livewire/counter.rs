@@ -1,5 +1,5 @@
 use laravel::view::Html;
-use livewire::{Component, Context};
+use livewire::{Component, Context, Effects};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -25,7 +25,7 @@ impl Component for Counter {
         )))
     }
 
-    async fn call(&mut self, method: &str, _params: &[Value]) -> laravel::Result<Value> {
+    async fn call(&mut self, method: &str, _params: &[Value], _effects: &mut Effects) -> laravel::Result<Value> {
         match method {
             "increment" => self.count += 1,
             "decrement" => self.count -= 1,

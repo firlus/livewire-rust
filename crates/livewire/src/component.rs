@@ -1,5 +1,7 @@
 //! What a Livewire component is, and the type-erased form the server drives.
 
+use std::collections::BTreeMap;
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -23,7 +25,7 @@ use serde_json::{Map, Value};
 ///         Ok(Html::raw(format!(r#"<div><button wire:click="increment">+</button> {}</div>"#, self.count)))
 ///     }
 ///
-///     async fn call(&mut self, method: &str, _: &[Value]) -> Result<Value> {
+///     async fn call(&mut self, method: &str, _: &[Value], _: &mut Effects) -> Result<Value> {
 ///         match method {
 ///             "increment" => self.count += 1,
 ///             _ => return Err(livewire::unknown_method(Self::NAME, method)),
@@ -48,9 +50,14 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     ///
     /// Only methods named here can be called from the browser; reject everything else with
     /// [`unknown_method`].
-    fn call(&mut self, method: &str, params: &[Value]) -> impl Future<Output = Result<Value>> + Send {
+    fn call(
+        &mut self,
+        method: &str,
+        params: &[Value],
+        effects: &mut Effects,
+    ) -> impl Future<Output = Result<Value>> + Send {
         let error = unknown_method(Self::NAME, method);
-        let _ = params;
+        let _ = (params, effects);
         async { Err(error) }
     }
 }
@@ -60,10 +67,14 @@ pub fn unknown_method(component: &str, method: &str) -> laravel::Error {
     abort_with(404, format!("Livewire component `{component}` has no callable method `{method}`."))
 }
 
+/// Validation messages by property path, such as `data.title`.
+pub type Errors = BTreeMap<String, Vec<String>>;
+
 /// What a component knows about where it is being rendered.
 #[derive(Debug, Clone, Copy)]
 pub struct Context<'a> {
     pub(crate) id: &'a str,
+    pub(crate) errors: &'a Errors,
 }
 
 impl Context<'_> {
@@ -71,7 +82,57 @@ impl Context<'_> {
     pub fn id(&self) -> &str {
         self.id
     }
+
+    /// The validation errors to show in this render.
+    pub fn errors(&self) -> &Errors {
+        self.errors
+    }
 }
+
+/// What a method call can change besides the component's own properties.
+///
+/// The error bag travels with the component between requests, as in Livewire: errors stay until
+/// a method clears or replaces them.
+#[derive(Debug, Default)]
+pub struct Effects {
+    pub(crate) errors: Errors,
+}
+
+impl Effects {
+    pub fn errors(&self) -> &Errors {
+        &self.errors
+    }
+
+    /// Removes the errors of the given property paths, or all of them when given none.
+    pub fn clear_errors<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+        let mut paths = paths.into_iter().peekable();
+        if paths.peek().is_none() {
+            self.errors.clear();
+        }
+        for path in paths {
+            self.errors.remove(path);
+        }
+    }
+
+    /// Records validation errors and returns the error to end the method with. The request
+    /// still succeeds: the component re-renders with the errors, and later calls are skipped.
+    pub fn invalid(&mut self, errors: Errors) -> laravel::Error {
+        self.errors.extend(errors);
+        laravel::Error::new(422, ValidationFailed)
+    }
+}
+
+/// Marks an error as a validation failure the client should see as errors, not as a failed request.
+#[derive(Debug)]
+pub(crate) struct ValidationFailed;
+
+impl fmt::Display for ValidationFailed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("The component's state is invalid.")
+    }
+}
+
+impl std::error::Error for ValidationFailed {}
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -79,7 +140,12 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub(crate) trait AnyComponent: Send + Sync {
     fn state(&self) -> Result<Map<String, Value>>;
     fn render<'a>(&'a self, context: &'a Context<'a>) -> BoxFuture<'a, Result<Html>>;
-    fn call<'a>(&'a mut self, method: &'a str, params: &'a [Value]) -> BoxFuture<'a, Result<Value>>;
+    fn call<'a>(
+        &'a mut self,
+        method: &'a str,
+        params: &'a [Value],
+        effects: &'a mut Effects,
+    ) -> BoxFuture<'a, Result<Value>>;
     /// Replaces the component with one rebuilt from `state`, so an update can never leave it
     /// holding a value its type does not allow.
     fn replace(&mut self, state: Map<String, Value>) -> Result<()>;
@@ -98,8 +164,13 @@ impl<C: Component> AnyComponent for C {
         Box::pin(Component::render(self, context))
     }
 
-    fn call<'a>(&'a mut self, method: &'a str, params: &'a [Value]) -> BoxFuture<'a, Result<Value>> {
-        Box::pin(Component::call(self, method, params))
+    fn call<'a>(
+        &'a mut self,
+        method: &'a str,
+        params: &'a [Value],
+        effects: &'a mut Effects,
+    ) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(Component::call(self, method, params, effects))
     }
 
     fn replace(&mut self, state: Map<String, Value>) -> Result<()> {

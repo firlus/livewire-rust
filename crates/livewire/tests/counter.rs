@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::view::Html;
 use laravel::testing::prelude::*;
-use livewire::{Component, Context, LivewireServiceProvider};
+use livewire::{Component, Context, Effects, Errors, LivewireServiceProvider};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,15 +14,23 @@ struct Counter {
 impl Component for Counter {
     const NAME: &'static str = "counter";
 
-    async fn render(&self, _: &Context<'_>) -> laravel::Result<Html> {
+    async fn render(&self, context: &Context<'_>) -> laravel::Result<Html> {
         Ok(Html::raw(format!(
-            r#"<div><button wire:click="increment">+</button><span>Count: {}</span></div>"#,
-            self.count
+            r#"<div><button wire:click="increment">+</button><span>Count: {}</span><em>{}</em></div>"#,
+            self.count,
+            context.errors().get("count").map(|messages| messages.join(" ")).unwrap_or_default()
         )))
     }
 
-    async fn call(&mut self, method: &str, params: &[Value]) -> laravel::Result<Value> {
+    async fn call(&mut self, method: &str, params: &[Value], effects: &mut Effects) -> laravel::Result<Value> {
         match method {
+            "validate" => {
+                if self.count < 0 {
+                    return Err(effects.invalid(Errors::from([("count".to_owned(), vec!["Too low.".to_owned()])])));
+                }
+                effects.clear_errors([]);
+                Ok(Value::Null)
+            }
             "increment" => {
                 self.history.push(self.count);
                 self.count += params.first().and_then(Value::as_i64).unwrap_or(1);
@@ -142,4 +150,32 @@ async fn a_tampered_snapshot_is_refused(app: Application) {
         .json(json!({ "components": [{ "snapshot": snapshot, "updates": {}, "calls": [] }] }))
         .await
         .assert_status(419);
+}
+
+#[laravel::test(app = create)]
+async fn validation_errors_are_shown_kept_and_cleared(_app: Application) -> laravel::Result<()> {
+    let counter = livewire::testing::test(Counter::default())
+        .await?
+        .set("count", -1)
+        .await?
+        .call("validate", [])
+        .await?
+        .assert_has_errors(&["count"])
+        .assert_see("Too low.")
+        .assert_set("count", -1)
+        // The bag travels in the snapshot, so a later request still has it.
+        .refresh()
+        .await?
+        .assert_has_errors(&["count"])
+        .assert_see("Too low.")
+        .set("count", 3)
+        .await?
+        .call("validate", [])
+        .await?
+        .assert_has_no_errors()
+        .assert_dont_see("Too low.");
+
+    assert_eq!(counter.errors().len(), 0);
+
+    Ok(())
 }

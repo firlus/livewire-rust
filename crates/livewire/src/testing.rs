@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::component::from_state;
-use crate::{Call, Component, Snapshot};
+use crate::{Call, Component, Errors, Snapshot};
 
 /// A mounted component under test.
 pub struct Testable<C: Component> {
@@ -28,6 +28,7 @@ pub struct Testable<C: Component> {
     encoded: String,
     html: String,
     returns: Vec<Value>,
+    errors: Errors,
     component: PhantomData<C>,
 }
 
@@ -40,10 +41,15 @@ pub async fn test<C: Component>(component: C) -> Result<Testable<C>> {
     let livewire = resolve::<crate::Livewire>().await?;
     let (snapshot, html) = livewire.mount(component).await?;
 
-    Ok(Testable { encoded: snapshot.encode(&livewire.key), snapshot, html, returns: Vec::new(), component: PhantomData })
+    Ok(Testable { encoded: snapshot.encode(&livewire.key), snapshot, html, returns: Vec::new(), errors: Errors::new(), component: PhantomData })
 }
 
 impl<C: Component> Testable<C> {
+    /// Sets several properties in one request.
+    pub async fn set_many(self, values: impl IntoIterator<Item = (String, Value)>) -> Result<Self> {
+        self.request(values.into_iter().collect(), Vec::new()).await
+    }
+
     /// Sets a property, as `wire:model` would.
     pub async fn set(self, path: &str, value: impl Serialize) -> Result<Self> {
         let value = serde_json::to_value(value).expect("the value should serialise to JSON");
@@ -72,6 +78,7 @@ impl<C: Component> Testable<C> {
         self.encoded = updated.encoded;
         self.html = updated.html;
         self.returns = updated.returns;
+        self.errors = updated.errors;
 
         Ok(self)
     }
@@ -125,6 +132,26 @@ impl<C: Component> Testable<C> {
     #[track_caller]
     pub fn assert_dont_see(self, text: &str) -> Self {
         assert!(!self.html.contains(text), "expected not to see `{text}` in:\n{}", self.html);
+        self
+    }
+
+    /// The validation errors the component holds, by property path.
+    pub fn errors(&self) -> &Errors {
+        &self.errors
+    }
+
+    /// Asserts that each of the given property paths has a validation error.
+    #[track_caller]
+    pub fn assert_has_errors(self, paths: &[&str]) -> Self {
+        for path in paths {
+            assert!(self.errors.contains_key(*path), "expected an error for `{path}`, got {:?}", self.errors);
+        }
+        self
+    }
+
+    #[track_caller]
+    pub fn assert_has_no_errors(self) -> Self {
+        assert!(self.errors.is_empty(), "expected no errors, got {:?}", self.errors);
         self
     }
 
