@@ -1,5 +1,6 @@
 //! What a request can change besides the component's own properties.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
@@ -30,6 +31,10 @@ pub(crate) struct Inner {
     pub(crate) dispatches: Vec<Value>,
     pub(crate) extra: Map<String, Value>,
     pub(crate) skip_render: bool,
+    /// HTML to send in place of a render that was skipped.
+    pub(crate) replacement: Option<String>,
+    /// The names of the rules each property broke in this request's validation.
+    pub(crate) failed_rules: BTreeMap<String, Vec<String>>,
 }
 
 /// The effects of the request being handled. Outside a Livewire request it returns effects that
@@ -100,6 +105,14 @@ impl Effects {
         self.lock().skip_render = true;
     }
 
+    /// Skips rendering but sends `html` as the component's HTML. It needs the same single root
+    /// element a render has. PHP: `$this->skipRender($html)`.
+    pub fn skip_render_with(&self, html: impl Into<String>) {
+        let mut inner = self.lock();
+        inner.skip_render = true;
+        inner.replacement = Some(html.into());
+    }
+
     /// Adds an effect of your own to the response, for JavaScript that hooks into Livewire's
     /// commits. Setting the same name again replaces the value.
     pub fn set(&self, name: &str, value: Value) {
@@ -114,6 +127,10 @@ impl Effects {
     /// Adds a message for a property path. PHP: `$this->addError('field', 'message')`.
     pub fn add_error(&self, path: &str, message: impl Into<String>) {
         self.lock().errors.entry(path.to_owned()).or_default().push(message.into());
+    }
+
+    pub(crate) fn set_failed_rules(&self, failed: BTreeMap<String, Vec<String>>) {
+        self.lock().failed_rules = failed;
     }
 
     /// Removes the errors of the given property paths, or all of them when given none.

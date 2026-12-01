@@ -211,6 +211,14 @@ fn expand(
             }
         }
     });
+    let rules = named("rules").map(|function| {
+        let ident = &function.sig.ident;
+        quote! {
+            fn rules(&self) -> ::livewire::Rules {
+                Self::#ident(self)
+            }
+        }
+    });
     let listener_events = listeners.iter().map(|(event, _)| event);
     let listener_methods = listeners.iter().map(|(_, method)| method);
 
@@ -223,6 +231,7 @@ fn expand(
             const RENDERLESS: &'static [&'static str] = &[#(#renderless),*];
             #url
             #exception
+            #rules
             const LISTENERS: &'static [(&'static str, &'static str)] = &[#((#listener_events, #listener_methods)),*];
 
             #(#hooks)*
@@ -268,7 +277,7 @@ fn invoke(function: &ImplItemFn, arguments: &[Tokens]) -> Tokens {
 
 fn is_hook(name: &str) -> bool {
     HOOKS.contains(&name)
-        || matches!(name, "render" | "updating" | "updated" | "exception")
+        || matches!(name, "render" | "updating" | "updated" | "exception" | "rules")
         || ["updating_", "updated_", "hydrate_", "dehydrate_"].iter().any(|prefix| name.starts_with(prefix))
 }
 

@@ -26,6 +26,7 @@ pub mod __private;
 mod session;
 mod snapshot;
 mod url;
+mod validation;
 pub mod testing;
 
 use std::collections::HashMap;
@@ -51,6 +52,7 @@ pub use crate::props::{all, except, fill, only, pull, pull_all, reset, reset_all
 pub use crate::session::session;
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
 pub use crate::url::{Url, parse_query};
+pub use crate::validation::{IntoRules, Rule, Rules, validate, validate_only, validate_only_with, validate_with};
 /// Implements [`Component`] from an inherent `impl` block.
 ///
 /// The block's `render` method renders the component. Methods named after lifecycle hooks
@@ -154,6 +156,15 @@ pub struct Livewire {
     checksum_failures: guard::ChecksumFailures,
 }
 
+/// A component rendered for the first time.
+pub(crate) struct Mounted {
+    pub(crate) snapshot: Snapshot,
+    pub(crate) html: String,
+    pub(crate) effects: Value,
+    pub(crate) errors: Errors,
+    pub(crate) failed_rules: std::collections::BTreeMap<String, Vec<String>>,
+}
+
 /// What one component sends back to the browser after an update.
 #[derive(Debug, Clone)]
 pub struct Updated {
@@ -169,6 +180,10 @@ pub struct Updated {
     pub returns: Vec<Value>,
     /// The validation errors the component holds after the update.
     pub errors: Errors,
+    /// Whether the component's `render` was left out of this request.
+    pub render_skipped: bool,
+    /// The names of the rules each property broke, when a validation failed in this request.
+    pub failed_rules: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// One method call requested by the browser.
@@ -203,7 +218,7 @@ impl Livewire {
         &self,
         mut component: C,
         query: &Map<String, Value>,
-    ) -> Result<(Snapshot, String, Value)> {
+    ) -> Result<Mounted> {
         let id = laravel::str::random(20);
         let effects = Effects::new(&id, Errors::new());
 
@@ -255,7 +270,14 @@ impl Livewire {
             ],
         )?;
 
-        Ok((snapshot, html, sent))
+        let mut inner = effects.lock();
+        Ok(Mounted {
+            snapshot,
+            html,
+            effects: sent,
+            errors: std::mem::take(&mut inner.errors),
+            failed_rules: std::mem::take(&mut inner.failed_rules),
+        })
     }
 
     /// Applies property updates and method calls to the component a snapshot describes.
@@ -331,7 +353,11 @@ impl Livewire {
                 component.booted().await?;
 
                 for (path, value) in updates {
-                    self.apply_update(&mut *component, path, value).await?;
+                    match self.apply_update(&mut *component, path, value).await {
+                        // A hook may validate what was typed; its errors are part of the answer.
+                        Err(error) if error.is::<ValidationFailed>() => {}
+                        outcome => outcome?,
+                    }
                 }
 
                 let mut returns = Vec::with_capacity(calls.len());
@@ -370,7 +396,11 @@ impl Livewire {
                     effects.skip_render();
                 }
 
-                let html = if effects.lock().skip_render {
+                let skipped = effects.lock().skip_render;
+                let replacement = effects.lock().replacement.take();
+                let html = if let Some(replacement) = replacement {
+                    Some(with_root_attributes(&replacement, &[("wire:id", &id), ("wire:name", &name)])?)
+                } else if skipped {
                     None
                 } else {
                     component.rendering().await?;
@@ -407,6 +437,8 @@ impl Livewire {
             effects: Value::Object(sent),
             returns,
             errors: std::mem::take(&mut inner.errors),
+            render_skipped: inner.skip_render,
+            failed_rules: std::mem::take(&mut inner.failed_rules),
         })
     }
 }
@@ -543,7 +575,7 @@ fn errors_for_memo(errors: &Errors) -> Value {
 /// `mount` fails, or its HTML has no root element.
 pub async fn mount<C: Component>(component: C) -> Result<Html> {
     let livewire = resolve::<Livewire>().await?;
-    let (_, html, _) = livewire.mount(component, &current_query()).await?;
+    let html = livewire.mount(component, &current_query()).await?.html;
 
     Ok(Html::raw(html))
 }

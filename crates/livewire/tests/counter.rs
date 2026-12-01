@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::view::Html;
 use laravel::testing::prelude::*;
-use livewire::{Component, Context, Effects, Errors, LivewireServiceProvider, Url};
+use livewire::{Component, Context, Effects, Errors, LivewireServiceProvider, Rules, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -344,6 +344,62 @@ async fn url_properties_are_read_from_the_query_string_and_announced(_app: Appli
 
     // A value the property can't hold is ignored, and a numeric string stays a string where the property is one.
     livewire::testing::test_with_query(Search::default(), "page=many&q=42").await?.assert_set("page", 1).assert_set("search", "42");
+
+    Ok(())
+}
+
+/// A component that validates with rules.
+#[derive(Default, Serialize, Deserialize)]
+struct Signup {
+    name: String,
+    email: String,
+    saved: bool,
+}
+
+#[livewire::component(name = "signup")]
+impl Signup {
+    fn rules(&self) -> Rules {
+        Rules::new().field("name", "required|min:3").field("email", "required|email")
+    }
+
+    fn updated(&mut self, path: &str) -> laravel::Result<()> {
+        livewire::validate_only(self, path).map(|_| ())
+    }
+
+    pub fn save(&mut self) -> laravel::Result<()> {
+        let data = livewire::validate(self)?;
+        self.saved = data["name"] == self.name.as_str();
+        Ok(())
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+#[laravel::test(app = create)]
+async fn components_validate_with_laravel_named_rules(_app: Application) -> laravel::Result<()> {
+    let signup = livewire::testing::test(Signup::default())
+        .await?
+        .call("save", [])
+        .await?
+        .assert_has_error("name", "required")
+        .assert_has_error("email", "The email field is required.")
+        .assert_set("saved", false);
+
+    // Validating as the user types touches only that field's errors.
+    let signup = signup
+        .set("name", "ab")
+        .await?
+        .assert_has_error("name", "min:3")
+        .assert_has_no_error_rule("name", "required")
+        .assert_only_has_errors(&["email", "name"])
+        .set("name", "Michi")
+        .await?
+        .assert_has_no_error("name")
+        .assert_has_errors(&["email"]);
+
+    signup.set("email", "michi@example.com").await?.call("save", []).await?.assert_has_no_errors().assert_set("saved", true);
 
     Ok(())
 }

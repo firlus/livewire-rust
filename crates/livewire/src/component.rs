@@ -57,6 +57,12 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// Properties tracked in the page's query string. PHP: `#[Url]`.
     const URL: &'static [crate::url::Url] = &[];
 
+    /// The validation rules for the component's properties, used by
+    /// [`validate`](crate::validate) and [`validate_only`](crate::validate_only).
+    fn rules(&self) -> crate::validation::Rules {
+        crate::validation::Rules::new()
+    }
+
     /// Runs at the start of every request for the component, before `mount` and before updates
     /// are applied. Fail here to refuse the request, for example when nobody is signed in.
     fn boot(&mut self) -> impl Future<Output = Result<()>> + Send {
