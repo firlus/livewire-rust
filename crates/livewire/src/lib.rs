@@ -32,7 +32,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::component::{AnyComponent, from_state, set_path};
-pub use crate::component::{Component, unknown_method};
+pub use crate::component::{Component, Context, unknown_method};
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
 
 /// Where the client posts updates. Any path works: the client reads it from the script tag.
@@ -124,7 +124,7 @@ impl Livewire {
         let id = laravel::str::random(20);
         let snapshot = Snapshot::new(&id, C::NAME, &AnyComponent::state(&component)?);
         let html = with_root_attributes(
-            &Component::render(&component).to_string(),
+            &Component::render(&component, &Context { id: &id }).await?.to_string(),
             &[
                 ("wire:snapshot", &snapshot.encode(&self.key)),
                 ("wire:effects", "{}"),
@@ -179,7 +179,7 @@ impl Livewire {
         let id = snapshot.id().to_owned();
         let mut next = Snapshot::new(&id, &name, &component.state()?);
         next.memo = snapshot.memo;
-        let html = with_root_attributes(&component.render().to_string(), &[("wire:id", &id)])?;
+        let html = with_root_attributes(&component.render(&Context { id: &id }).await?.to_string(), &[("wire:id", &id), ("wire:name", &name)])?;
 
         Ok(Updated { encoded: next.encode(&self.key), snapshot: next, html, returns })
     }

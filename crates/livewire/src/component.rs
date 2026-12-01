@@ -19,8 +19,8 @@ use serde_json::{Map, Value};
 /// impl Component for Counter {
 ///     const NAME: &'static str = "counter";
 ///
-///     fn render(&self) -> Html {
-///         Html::raw(format!(r#"<div><button wire:click="increment">+</button> {}</div>"#, self.count))
+///     async fn render(&self, _: &Context<'_>) -> Result<Html> {
+///         Ok(Html::raw(format!(r#"<div><button wire:click="increment">+</button> {}</div>"#, self.count)))
 ///     }
 ///
 ///     async fn call(&mut self, method: &str, _: &[Value]) -> Result<Value> {
@@ -42,7 +42,7 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     }
 
     /// The component's HTML. It must have exactly one root element.
-    fn render(&self) -> Html;
+    fn render(&self, context: &Context<'_>) -> impl Future<Output = Result<Html>> + Send;
 
     /// Runs a method the browser asked for and returns its result.
     ///
@@ -60,12 +60,25 @@ pub fn unknown_method(component: &str, method: &str) -> laravel::Error {
     abort_with(404, format!("Livewire component `{component}` has no callable method `{method}`."))
 }
 
+/// What a component knows about where it is being rendered.
+#[derive(Debug, Clone, Copy)]
+pub struct Context<'a> {
+    pub(crate) id: &'a str,
+}
+
+impl Context<'_> {
+    /// The component's id on the page, as in its root element's `wire:id`.
+    pub fn id(&self) -> &str {
+        self.id
+    }
+}
+
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A component of any type, as the request cycle sees it.
 pub(crate) trait AnyComponent: Send + Sync {
     fn state(&self) -> Result<Map<String, Value>>;
-    fn render(&self) -> Html;
+    fn render<'a>(&'a self, context: &'a Context<'a>) -> BoxFuture<'a, Result<Html>>;
     fn call<'a>(&'a mut self, method: &'a str, params: &'a [Value]) -> BoxFuture<'a, Result<Value>>;
     /// Replaces the component with one rebuilt from `state`, so an update can never leave it
     /// holding a value its type does not allow.
@@ -81,8 +94,8 @@ impl<C: Component> AnyComponent for C {
         }
     }
 
-    fn render(&self) -> Html {
-        Component::render(self)
+    fn render<'a>(&'a self, context: &'a Context<'a>) -> BoxFuture<'a, Result<Html>> {
+        Box::pin(Component::render(self, context))
     }
 
     fn call<'a>(&'a mut self, method: &'a str, params: &'a [Value]) -> BoxFuture<'a, Result<Value>> {

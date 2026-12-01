@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::view::Html;
 use laravel::testing::prelude::*;
-use livewire::{Component, LivewireServiceProvider};
+use livewire::{Component, Context, LivewireServiceProvider};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,11 +14,11 @@ struct Counter {
 impl Component for Counter {
     const NAME: &'static str = "counter";
 
-    fn render(&self) -> Html {
-        Html::raw(format!(
+    async fn render(&self, _: &Context<'_>) -> laravel::Result<Html> {
+        Ok(Html::raw(format!(
             r#"<div><button wire:click="increment">+</button><span>Count: {}</span></div>"#,
             self.count
-        ))
+        )))
     }
 
     async fn call(&mut self, method: &str, params: &[Value]) -> laravel::Result<Value> {

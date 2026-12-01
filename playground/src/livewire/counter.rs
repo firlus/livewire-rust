@@ -1,5 +1,5 @@
 use laravel::view::Html;
-use livewire::Component;
+use livewire::{Component, Context};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -12,8 +12,8 @@ pub struct Counter {
 impl Component for Counter {
     const NAME: &'static str = "counter";
 
-    fn render(&self) -> Html {
-        Html::raw(format!(
+    async fn render(&self, _: &Context<'_>) -> laravel::Result<Html> {
+        Ok(Html::raw(format!(
             r#"<div>
     <button type="button" wire:click="decrement">-</button>
     <strong data-testid="count">{count}</strong>
@@ -22,7 +22,7 @@ impl Component for Counter {
 </div>"#,
             count = self.count,
             name = livewire::escape(&self.name),
-        ))
+        )))
     }
 
     async fn call(&mut self, method: &str, _params: &[Value]) -> laravel::Result<Value> {
