@@ -17,6 +17,7 @@
 //! ```
 
 mod component;
+mod session;
 mod snapshot;
 pub mod testing;
 
@@ -33,6 +34,7 @@ use serde_json::{Map, Value, json};
 
 use crate::component::{AnyComponent, ValidationFailed, from_state, set_path};
 pub use crate::component::{Component, Context, Effects, Errors, unknown_method};
+pub use crate::session::session;
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
 
 /// Where the client posts updates. Any path works: the client reads it from the script tag.
@@ -84,6 +86,9 @@ impl ServiceProvider for LivewireServiceProvider {
             }
         });
 
+        app.middleware().web(|web| {
+            web.append(session::share_session);
+        });
         app.routing().assets("livewire", laravel::embed!("public"));
         app.routing().web(|route| {
             route.post(UPDATE_URI, update);
@@ -125,6 +130,7 @@ pub struct Call {
 impl Livewire {
     /// Renders a component for the first time, with the attributes the client boots from.
     pub(crate) async fn mount<C: Component>(&self, mut component: C) -> Result<(Snapshot, String)> {
+        component.boot().await?;
         component.mount().await?;
 
         let id = laravel::str::random(20);
@@ -156,11 +162,17 @@ impl Livewire {
             .get(name.as_str())
             .ok_or_else(|| abort_with(404, format!("No Livewire component is registered as `{name}`.")))?;
 
-        let mut state = snapshot.state();
-        for (path, value) in updates {
-            set_path(&mut state, path, value.clone())?;
+        let mut component = hydrate(snapshot.state())?;
+        component.boot().await?;
+
+        if !updates.is_empty() {
+            let mut state = component.state()?;
+            for (path, value) in updates {
+                refuse_locked(component.locked(), path)?;
+                set_path(&mut state, path, value.clone())?;
+            }
+            component.replace(state)?;
         }
-        let mut component = hydrate(state)?;
 
         let mut effects = Effects {
             id: snapshot.id().to_owned(),
@@ -177,6 +189,7 @@ impl Livewire {
                     let [Value::String(path), value] = call.params.as_slice() else {
                         return Err(abort_with(422, "`$set` takes a property path and a value."));
                     };
+                    refuse_locked(component.locked(), path)?;
                     let mut state = component.state()?;
                     set_path(&mut state, path, value.clone())?;
                     component.replace(state)?;
@@ -224,6 +237,15 @@ impl Livewire {
             errors: effects.errors,
         })
     }
+}
+
+fn refuse_locked(locked: &[&str], path: &str) -> Result<()> {
+    let property = path.split('.').next().unwrap_or(path);
+    if locked.contains(&property) {
+        return Err(abort_with(403, format!("The property `{property}` is locked and can't be set by the browser.")));
+    }
+
+    Ok(())
 }
 
 /// Whether an error is the one [`Effects::invalid`] returns: a validation failure the browser

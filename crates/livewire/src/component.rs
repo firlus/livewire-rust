@@ -38,6 +38,17 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// The name the browser refers to the component by. Unique in the application.
     const NAME: &'static str;
 
+    /// Properties the browser may not change, such as a record id. PHP: `#[Locked]`.
+    ///
+    /// The server can still change them, and they are still part of the signed snapshot.
+    const LOCKED: &'static [&'static str] = &[];
+
+    /// Runs at the start of every request for the component, before `mount` and before updates
+    /// are applied. Fail here to refuse the request, for example when nobody is signed in.
+    fn boot(&mut self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
     /// Runs once, when the component is first put on a page.
     fn mount(&mut self) -> impl Future<Output = Result<()>> + Send {
         async { Ok(()) }
@@ -113,6 +124,11 @@ impl Effects {
         self.dispatches.push(serde_json::json!({ "name": name, "params": params }));
     }
 
+    /// Sends the browser to another URL after this request. PHP: `$this->redirect($url)`.
+    pub fn redirect(&mut self, url: impl Into<String>) {
+        self.extra.insert("redirect".to_owned(), Value::String(url.into()));
+    }
+
     /// Answers without the component's HTML, so the browser keeps what it has. Use it when the
     /// response updates the page another way, such as through a custom effect.
     pub fn skip_render(&mut self) {
@@ -165,6 +181,8 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// A component of any type, as the request cycle sees it.
 pub(crate) trait AnyComponent: Send + Sync {
     fn state(&self) -> Result<Map<String, Value>>;
+    fn locked(&self) -> &'static [&'static str];
+    fn boot(&mut self) -> BoxFuture<'_, Result<()>>;
     fn render<'a>(&'a self, context: &'a Context<'a>) -> BoxFuture<'a, Result<Html>>;
     fn call<'a>(
         &'a mut self,
@@ -178,6 +196,14 @@ pub(crate) trait AnyComponent: Send + Sync {
 }
 
 impl<C: Component> AnyComponent for C {
+    fn locked(&self) -> &'static [&'static str] {
+        C::LOCKED
+    }
+
+    fn boot(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Component::boot(self))
+    }
+
     fn state(&self) -> Result<Map<String, Value>> {
         match serde_json::to_value(self) {
             Ok(Value::Object(state)) => Ok(state),

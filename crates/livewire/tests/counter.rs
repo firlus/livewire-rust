@@ -13,6 +13,7 @@ struct Counter {
 
 impl Component for Counter {
     const NAME: &'static str = "counter";
+    const LOCKED: &'static [&'static str] = &["history"];
 
     async fn render(&self, context: &Context<'_>) -> laravel::Result<Html> {
         Ok(Html::raw(format!(
@@ -24,6 +25,13 @@ impl Component for Counter {
 
     async fn call(&mut self, method: &str, params: &[Value], effects: &mut Effects) -> laravel::Result<Value> {
         match method {
+            "visit" => {
+                let session = livewire::session().expect("the update route has a session");
+                let visits = session.get::<i64>("visits").unwrap_or(0) + 1;
+                session.put("visits", visits);
+                effects.redirect(format!("/visits/{visits}"));
+                Ok(json!(visits))
+            }
             "announce" => {
                 effects.dispatch("counted", json!({ "count": self.count }));
                 effects.set("custom", json!({ "id": effects.id() }));
@@ -201,4 +209,29 @@ async fn methods_can_dispatch_events_add_effects_and_skip_rendering(_app: Applic
     assert!(counter.html().contains("Count: 2"));
 
     Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn locked_properties_cannot_be_set_by_the_browser(_app: Application) -> laravel::Result<()> {
+    let counter = livewire::testing::test(Counter::default()).await?.call("increment", []).await?.assert_set("history", [0]);
+
+    assert!(counter.set("history.0", 99).await.is_err());
+
+    let counter = livewire::testing::test(Counter::default()).await?;
+    assert!(counter.call("$set", [json!("history"), json!([1])]).await.is_err());
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn methods_reach_the_session_and_can_redirect(app: Application) {
+    let page = app.get("/counter").await;
+    let update = json!({ "components": [{ "snapshot": snapshot_in(&page.text()), "updates": {}, "calls": [{ "method": "visit", "params": [] }] }] });
+
+    let first = app.post("/livewire/update").with_cookies_from(&page).json(update.clone()).await;
+    first.assert_ok().assert_json_path("components.0.effects.redirect", "/visits/1").assert_session_has("visits", 1);
+
+    // The same browser session counts on; the snapshot is unchanged because nothing in it changed.
+    let second = app.post("/livewire/update").with_cookies_from(&first).json(update).await;
+    second.assert_ok().assert_json_path("components.0.effects.redirect", "/visits/2");
 }
