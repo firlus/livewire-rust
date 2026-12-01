@@ -1,0 +1,339 @@
+{
+    "fixture": "CounterHost",
+    "name": "app.oracle.counter-host",
+    "id": "WvI4ypJX7JvqEHmuu6ED",
+    "filament": "v5.12.4",
+    "livewire": "v4.4.10",
+    "renders": [
+        {
+            "step": null,
+            "html": "<div wire:key=\"lw-1094909501-0\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;history&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}],&quot;settings&quot;:[{&quot;step&quot;:1,&quot;labels&quot;:[{&quot;up&quot;:&quot;+&quot;},{&quot;s&quot;:&quot;arr&quot;}]},{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;WvI4ypJX7JvqEHmuu6ED&quot;,&quot;name&quot;:&quot;app.oracle.counter-host&quot;,&quot;filamentPanel&quot;:false,&quot;filamentTenant&quot;:false,&quot;filamentConfiguration&quot;:false,&quot;path&quot;:&quot;livewire-unit-test-endpoint\\/6RCEVhGCzNcQK4vxXuG5&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/localhost:8000&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;livewire-unit-test-endpoint\\/6RCEVhGCzNcQK4vxXuG5&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;2ec0efa5b9f0defe022d320210b2fdb5bbbf971baad3e489c64751e3cec374ba&quot;}\" wire:effects=\"{&quot;partials&quot;:[]}\" wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 0</span></div>",
+            "data": null,
+            "errors": [],
+            "state": {
+                "count": 0,
+                "history": [
+                    [],
+                    {
+                        "s": "arr"
+                    }
+                ],
+                "settings": [
+                    {
+                        "step": 1,
+                        "labels": [
+                            {
+                                "up": "+"
+                            },
+                            {
+                                "s": "arr"
+                            }
+                        ]
+                    },
+                    {
+                        "s": "arr"
+                    }
+                ]
+            },
+            "effects": {
+                "partials": []
+            },
+            "memo": {
+                "id": "WvI4ypJX7JvqEHmuu6ED",
+                "name": "app.oracle.counter-host",
+                "filamentPanel": false,
+                "filamentTenant": false,
+                "filamentConfiguration": false,
+                "path": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                "method": "GET",
+                "origin": "http://localhost:8000",
+                "route": {
+                    "uri": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                    "domain": null
+                },
+                "release": "a-a-a",
+                "children": [],
+                "scripts": [],
+                "assets": [],
+                "errors": [],
+                "locale": "en",
+                "islands": []
+            }
+        },
+        {
+            "step": {
+                "call": [
+                    "increment",
+                    []
+                ]
+            },
+            "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 1</span></div>",
+            "data": null,
+            "errors": [],
+            "state": {
+                "count": 1,
+                "history": [
+                    [
+                        0
+                    ],
+                    {
+                        "s": "arr"
+                    }
+                ],
+                "settings": [
+                    {
+                        "step": 1,
+                        "labels": [
+                            {
+                                "up": "+"
+                            },
+                            {
+                                "s": "arr"
+                            }
+                        ]
+                    },
+                    {
+                        "s": "arr"
+                    }
+                ]
+            },
+            "effects": {
+                "returns": [
+                    1
+                ],
+                "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 1</span></div>",
+                "partials": []
+            },
+            "memo": {
+                "id": "WvI4ypJX7JvqEHmuu6ED",
+                "name": "app.oracle.counter-host",
+                "filamentPanel": false,
+                "filamentTenant": false,
+                "filamentConfiguration": false,
+                "path": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                "method": "GET",
+                "origin": "http://localhost:8000",
+                "route": {
+                    "uri": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                    "domain": null
+                },
+                "release": "a-a-a",
+                "children": [],
+                "scripts": [],
+                "assets": [],
+                "errors": [],
+                "locale": "en",
+                "islands": []
+            }
+        },
+        {
+            "step": {
+                "call": [
+                    "increment",
+                    [
+                        5
+                    ]
+                ]
+            },
+            "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 6</span></div>",
+            "data": null,
+            "errors": [],
+            "state": {
+                "count": 6,
+                "history": [
+                    [
+                        0,
+                        1
+                    ],
+                    {
+                        "s": "arr"
+                    }
+                ],
+                "settings": [
+                    {
+                        "step": 1,
+                        "labels": [
+                            {
+                                "up": "+"
+                            },
+                            {
+                                "s": "arr"
+                            }
+                        ]
+                    },
+                    {
+                        "s": "arr"
+                    }
+                ]
+            },
+            "effects": {
+                "returns": [
+                    6
+                ],
+                "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 6</span></div>",
+                "partials": []
+            },
+            "memo": {
+                "id": "WvI4ypJX7JvqEHmuu6ED",
+                "name": "app.oracle.counter-host",
+                "filamentPanel": false,
+                "filamentTenant": false,
+                "filamentConfiguration": false,
+                "path": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                "method": "GET",
+                "origin": "http://localhost:8000",
+                "route": {
+                    "uri": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                    "domain": null
+                },
+                "release": "a-a-a",
+                "children": [],
+                "scripts": [],
+                "assets": [],
+                "errors": [],
+                "locale": "en",
+                "islands": []
+            }
+        },
+        {
+            "step": {
+                "set": {
+                    "count": 40,
+                    "settings.labels.up": "more"
+                }
+            },
+            "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 40</span></div>",
+            "data": null,
+            "errors": [],
+            "state": {
+                "count": 40,
+                "history": [
+                    [
+                        0,
+                        1
+                    ],
+                    {
+                        "s": "arr"
+                    }
+                ],
+                "settings": [
+                    {
+                        "step": 1,
+                        "labels": [
+                            {
+                                "up": "more"
+                            },
+                            {
+                                "s": "arr"
+                            }
+                        ]
+                    },
+                    {
+                        "s": "arr"
+                    }
+                ]
+            },
+            "effects": {
+                "returns": [],
+                "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 40</span></div>",
+                "partials": []
+            },
+            "memo": {
+                "id": "WvI4ypJX7JvqEHmuu6ED",
+                "name": "app.oracle.counter-host",
+                "filamentPanel": false,
+                "filamentTenant": false,
+                "filamentConfiguration": false,
+                "path": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                "method": "GET",
+                "origin": "http://localhost:8000",
+                "route": {
+                    "uri": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                    "domain": null
+                },
+                "release": "a-a-a",
+                "children": [],
+                "scripts": [],
+                "assets": [],
+                "errors": [],
+                "locale": "en",
+                "islands": []
+            }
+        },
+        {
+            "step": {
+                "call": [
+                    "announce",
+                    []
+                ]
+            },
+            "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 40</span></div>",
+            "data": null,
+            "errors": [],
+            "state": {
+                "count": 40,
+                "history": [
+                    [
+                        0,
+                        1
+                    ],
+                    {
+                        "s": "arr"
+                    }
+                ],
+                "settings": [
+                    {
+                        "step": 1,
+                        "labels": [
+                            {
+                                "up": "more"
+                            },
+                            {
+                                "s": "arr"
+                            }
+                        ]
+                    },
+                    {
+                        "s": "arr"
+                    }
+                ]
+            },
+            "effects": {
+                "returns": [
+                    null
+                ],
+                "html": "<div wire:id=\"WvI4ypJX7JvqEHmuu6ED\" wire:name=\"app.oracle.counter-host\"><button wire:click=\"increment\">+</button><span>Count: 40</span></div>",
+                "partials": [],
+                "dispatches": [
+                    {
+                        "name": "counted",
+                        "params": {
+                            "count": 40
+                        }
+                    }
+                ]
+            },
+            "memo": {
+                "id": "WvI4ypJX7JvqEHmuu6ED",
+                "name": "app.oracle.counter-host",
+                "filamentPanel": false,
+                "filamentTenant": false,
+                "filamentConfiguration": false,
+                "path": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                "method": "GET",
+                "origin": "http://localhost:8000",
+                "route": {
+                    "uri": "livewire-unit-test-endpoint/6RCEVhGCzNcQK4vxXuG5",
+                    "domain": null
+                },
+                "release": "a-a-a",
+                "children": [],
+                "scripts": [],
+                "assets": [],
+                "errors": [],
+                "locale": "en",
+                "islands": []
+            }
+        }
+    ]
+}

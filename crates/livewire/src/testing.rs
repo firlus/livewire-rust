@@ -98,6 +98,11 @@ impl<C: Component> Testable<C> {
         &self.html
     }
 
+    /// The component's current snapshot.
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
     /// The effects of the last request, as sent to the browser.
     pub fn effects(&self) -> &Value {
         &self.effects
