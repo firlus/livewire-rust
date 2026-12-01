@@ -95,10 +95,36 @@ impl Context<'_> {
 /// a method clears or replaces them.
 #[derive(Debug, Default)]
 pub struct Effects {
+    pub(crate) id: String,
     pub(crate) errors: Errors,
+    pub(crate) dispatches: Vec<Value>,
+    pub(crate) extra: Map<String, Value>,
+    pub(crate) skip_render: bool,
 }
 
 impl Effects {
+    /// The component's id on the page.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Sends a browser event with the response. PHP: `$this->dispatch('name', key: value)`.
+    pub fn dispatch(&mut self, name: &str, params: Value) {
+        self.dispatches.push(serde_json::json!({ "name": name, "params": params }));
+    }
+
+    /// Answers without the component's HTML, so the browser keeps what it has. Use it when the
+    /// response updates the page another way, such as through a custom effect.
+    pub fn skip_render(&mut self) {
+        self.skip_render = true;
+    }
+
+    /// Adds an effect of your own to the response, for JavaScript that hooks into Livewire's
+    /// commits. Setting the same name again replaces the value.
+    pub fn set(&mut self, name: &str, value: Value) {
+        self.extra.insert(name.to_owned(), value);
+    }
+
     pub fn errors(&self) -> &Errors {
         &self.errors
     }

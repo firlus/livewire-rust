@@ -103,7 +103,11 @@ pub struct Updated {
     pub snapshot: Snapshot,
     /// The encoded snapshot, as the client stores it.
     pub encoded: String,
-    pub html: String,
+    /// The component's HTML, unless a method skipped rendering.
+    pub html: Option<String>,
+    /// The effects sent to the browser: `returns`, and `html`, `dispatches` and custom effects
+    /// when there are any.
+    pub effects: Value,
     /// The return value of each call, in order.
     pub returns: Vec<Value>,
     /// The validation errors the component holds after the update.
@@ -158,7 +162,13 @@ impl Livewire {
         }
         let mut component = hydrate(state)?;
 
-        let mut effects = Effects { errors: errors_in(&snapshot.memo) };
+        let mut effects = Effects {
+            id: snapshot.id().to_owned(),
+            errors: errors_in(&snapshot.memo),
+            dispatches: Vec::new(),
+            extra: Map::new(),
+            skip_render: false,
+        };
         let mut returns = Vec::with_capacity(calls.len());
         for call in calls {
             returns.push(match call.method.as_str() {
@@ -187,12 +197,39 @@ impl Livewire {
         let mut next = Snapshot::new(&id, &name, &component.state()?);
         next.memo = snapshot.memo;
         next.memo.insert("errors".into(), errors_for_memo(&effects.errors));
-        let context = Context { id: &id, errors: &effects.errors };
-        let html =
-            with_root_attributes(&component.render(&context).await?.to_string(), &[("wire:id", &id), ("wire:name", &name)])?;
+        let html = if effects.skip_render {
+            None
+        } else {
+            let context = Context { id: &id, errors: &effects.errors };
+            let html = component.render(&context).await?.to_string();
+            Some(with_root_attributes(&html, &[("wire:id", &id), ("wire:name", &name)])?)
+        };
 
-        Ok(Updated { encoded: next.encode(&self.key), snapshot: next, html, returns, errors: effects.errors })
+        let mut sent = Map::new();
+        sent.insert("returns".into(), json!(returns));
+        if let Some(html) = &html {
+            sent.insert("html".into(), json!(html));
+        }
+        sent.extend(effects.extra);
+        if !effects.dispatches.is_empty() {
+            sent.insert("dispatches".into(), Value::Array(effects.dispatches));
+        }
+
+        Ok(Updated {
+            encoded: next.encode(&self.key),
+            snapshot: next,
+            html,
+            effects: Value::Object(sent),
+            returns,
+            errors: effects.errors,
+        })
     }
+}
+
+/// Whether an error is the one [`Effects::invalid`] returns: a validation failure the browser
+/// sees as errors on the page rather than as a failed request.
+pub fn is_validation_failure(error: &laravel::Error) -> bool {
+    error.is::<ValidationFailed>()
 }
 
 /// The error bag stored in a snapshot's memo. Like PHP, an empty bag is `[]`.
@@ -256,7 +293,7 @@ pub async fn update(livewire: laravel::container::Inject<Livewire>, Json(request
         let updated = livewire.update(&component.snapshot, &component.updates, &component.calls).await?;
         components.push(json!({
             "snapshot": updated.encoded,
-            "effects": { "html": updated.html, "returns": updated.returns },
+            "effects": updated.effects,
         }));
     }
 

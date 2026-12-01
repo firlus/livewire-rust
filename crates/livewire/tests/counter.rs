@@ -24,6 +24,12 @@ impl Component for Counter {
 
     async fn call(&mut self, method: &str, params: &[Value], effects: &mut Effects) -> laravel::Result<Value> {
         match method {
+            "announce" => {
+                effects.dispatch("counted", json!({ "count": self.count }));
+                effects.set("custom", json!({ "id": effects.id() }));
+                effects.skip_render();
+                Ok(Value::Null)
+            }
             "validate" => {
                 if self.count < 0 {
                     return Err(effects.invalid(Errors::from([("count".to_owned(), vec!["Too low.".to_owned()])])));
@@ -176,6 +182,23 @@ async fn validation_errors_are_shown_kept_and_cleared(_app: Application) -> lara
         .assert_dont_see("Too low.");
 
     assert_eq!(counter.errors().len(), 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn methods_can_dispatch_events_add_effects_and_skip_rendering(_app: Application) -> laravel::Result<()> {
+    let counter = livewire::testing::test(Counter::default()).await?.set("count", 2).await?;
+    assert!(counter.effects()["html"].is_string());
+
+    let counter = counter.call("announce", []).await?.assert_dispatched("counted");
+    let effects = counter.effects();
+
+    assert_eq!(effects["dispatches"], json!([{ "name": "counted", "params": { "count": 2 } }]));
+    assert_eq!(effects["custom"]["id"], counter.id());
+    assert!(effects.get("html").is_none());
+    // The page keeps the HTML of the last render.
+    assert!(counter.html().contains("Count: 2"));
 
     Ok(())
 }

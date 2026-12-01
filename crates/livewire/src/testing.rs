@@ -27,6 +27,7 @@ pub struct Testable<C: Component> {
     snapshot: Snapshot,
     encoded: String,
     html: String,
+    effects: Value,
     returns: Vec<Value>,
     errors: Errors,
     component: PhantomData<C>,
@@ -41,7 +42,7 @@ pub async fn test<C: Component>(component: C) -> Result<Testable<C>> {
     let livewire = resolve::<crate::Livewire>().await?;
     let (snapshot, html) = livewire.mount(component).await?;
 
-    Ok(Testable { encoded: snapshot.encode(&livewire.key), snapshot, html, returns: Vec::new(), errors: Errors::new(), component: PhantomData })
+    Ok(Testable { encoded: snapshot.encode(&livewire.key), snapshot, html, effects: Value::Null, returns: Vec::new(), errors: Errors::new(), component: PhantomData })
 }
 
 impl<C: Component> Testable<C> {
@@ -76,7 +77,11 @@ impl<C: Component> Testable<C> {
 
         self.snapshot = updated.snapshot;
         self.encoded = updated.encoded;
-        self.html = updated.html;
+        // A request that skipped rendering leaves the page as it was.
+        if let Some(html) = updated.html {
+            self.html = html;
+        }
+        self.effects = updated.effects;
         self.returns = updated.returns;
         self.errors = updated.errors;
 
@@ -91,6 +96,19 @@ impl<C: Component> Testable<C> {
     /// The HTML of the last render.
     pub fn html(&self) -> &str {
         &self.html
+    }
+
+    /// The effects of the last request, as sent to the browser.
+    pub fn effects(&self) -> &Value {
+        &self.effects
+    }
+
+    /// Asserts that the last request dispatched a browser event. PHP: `assertDispatched('name')`.
+    #[track_caller]
+    pub fn assert_dispatched(self, name: &str) -> Self {
+        let dispatched = self.effects["dispatches"].as_array().is_some_and(|events| events.iter().any(|event| event["name"] == name));
+        assert!(dispatched, "expected `{name}` to be dispatched, got {}", self.effects["dispatches"]);
+        self
     }
 
     /// The component's id on the page.
