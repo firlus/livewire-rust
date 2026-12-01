@@ -1,5 +1,7 @@
 //! Translated from upstream `src/Features/SupportLifecycleHooks/UnitTest.php`.
 
+mod common;
+
 use laravel::Result;
 use laravel::testing::prelude::*;
 use laravel::view::Html;
@@ -7,7 +9,7 @@ use livewire::testing::test as livewire;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::create;
+use crate::common::create;
 
 /// PHP: `ForProtectedLifecycleHooks`.
 #[derive(Default, Serialize, Deserialize)]

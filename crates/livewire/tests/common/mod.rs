@@ -1,9 +1,4 @@
-//! Translated upstream Livewire unit tests, one module per upstream test file.
-//!
-//! Each test names the upstream test it ports in an `// upstream:` line;
-//! `parity/extract_ledger.py` reads those lines to mark ledger rows as ported.
-
-mod lifecycle_hooks;
+//! Shared by the translated upstream tests (`tests/upstream_*.rs`).
 
 use laravel::testing::prelude::*;
 use livewire::LivewireServiceProvider;

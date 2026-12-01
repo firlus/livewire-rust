@@ -580,17 +580,17 @@ m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/TraitsUnitTest.php,t
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/TraitsUnitTest.php,test_trait_hooks_are_run_at_the_same_time_as_component_hooks,pending,,
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/TraitsUnitTest.php,test_traits_can_intercept_lifecycle_hooks,pending,,
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_boot_method_can_be_added_to_trait,skipped,hooks added by PHP traits (bootTraitName); components here have no trait mixins,
-m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_boot_method_is_called_on_mount_and_on_subsequent_updates,ported,,crates/livewire/tests/upstream/lifecycle_hooks.rs::boot_method_is_called_on_mount_and_on_subsequent_updates
+m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_boot_method_is_called_on_mount_and_on_subsequent_updates,ported,,crates/livewire/tests/upstream_lifecycle_hooks.rs::boot_method_is_called_on_mount_and_on_subsequent_updates
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_boot_method_supports_dependency_injection,skipped,hook arguments injected from PHP's container by type,
-m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_cant_call_protected_lifecycle_hooks,adapted,"upstream also lists scriptSrc, a method of PHP's component base class",crates/livewire/tests/upstream/lifecycle_hooks.rs::cant_call_protected_lifecycle_hooks
+m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_cant_call_protected_lifecycle_hooks,adapted,"upstream also lists scriptSrc, a method of PHP's component base class",crates/livewire/tests/upstream_lifecycle_hooks.rs::cant_call_protected_lifecycle_hooks
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_it_resolves_the_mount_parameters,skipped,mount() takes named parameters in PHP; here the caller constructs the component value,
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_it_sets_missing_dynamically_passed_in_parameters_to_null,skipped,mount() takes named parameters in PHP; here the caller constructs the component value,
-m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_mount_hook,ported,,crates/livewire/tests/upstream/lifecycle_hooks.rs::mount_hook
+m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_mount_hook,ported,,crates/livewire/tests/upstream_lifecycle_hooks.rs::mount_hook
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_trait_mount_hooks_receive_parameters_not_declared_in_component_mount,skipped,hooks added by PHP traits (bootTraitName); components here have no trait mixins,
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_trait_mount_hooks_receive_parameters_when_component_has_no_mount,skipped,hooks added by PHP traits (bootTraitName); components here have no trait mixins,
-m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_nested_properties,ported,,crates/livewire/tests/upstream/lifecycle_hooks.rs::update_nested_properties
-m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_nested_properties_with_nested_update_hook,ported,,crates/livewire/tests/upstream/lifecycle_hooks.rs::update_nested_properties_with_nested_update_hook
-m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_property,ported,,crates/livewire/tests/upstream/lifecycle_hooks.rs::update_property
+m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_nested_properties,ported,,crates/livewire/tests/upstream_lifecycle_hooks.rs::update_nested_properties
+m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_nested_properties_with_nested_update_hook,ported,,crates/livewire/tests/upstream_lifecycle_hooks.rs::update_nested_properties_with_nested_update_hook
+m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_property,ported,,crates/livewire/tests/upstream_lifecycle_hooks.rs::update_property
 later,SupportLocales,src/Features/SupportLocales/UnitTest.php,test_a_livewire_component_can_persist_its_locale,pending,,
 m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_can_update_locked_property_with_similar_name,pending,,
 m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_cant_deeply_update_locked_property,pending,,

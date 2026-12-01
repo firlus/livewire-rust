@@ -6,10 +6,10 @@ How a Livewire PHPUnit test becomes a Rust test here. Extend this file when a ne
 
 | Upstream | Here |
 |---|---|
-| `src/Features/SupportLifecycleHooks/UnitTest.php` | `crates/livewire/tests/upstream/lifecycle_hooks.rs` |
+| `src/Features/SupportLifecycleHooks/UnitTest.php` | `crates/livewire/tests/upstream_lifecycle_hooks.rs` |
 | a test-local component class | a struct in the same Rust file, with a doc comment naming the PHP class |
 
-One Rust module per upstream file, listed in `crates/livewire/tests/upstream/main.rs`. Module names drop `Support` and `UnitTest`.
+One Rust test file per upstream file, each its own test target so files can be written and run independently: `cargo test -p livewire-rust --test upstream_lifecycle_hooks`. File names drop `Support` and `UnitTest`. Each file starts with `mod common;` and uses `common::create`.
 
 ## Claiming a test
 
@@ -95,7 +95,7 @@ impl Counter {
 | `$component->instance()` | `component.instance()` |
 | an exception from a step (`$this->expectException(...)`) | `assert!(component.call("x", []).await.is_err())` |
 
-Tests need an application for the signing key: `#[laravel::test(app = create)]` with `use crate::create;`. Components driven through `livewire(...)` need not be registered.
+Tests need an application for the signing key: `#[laravel::test(app = create)]` with `mod common;` and `use crate::common::create;`. Components driven through `livewire(...)` need not be registered.
 
 PHP's loose comparisons (`assertEquals(true, 1)`) become exact ones with the actual value.
 

@@ -23,7 +23,3 @@ tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 laravel-rust = { version = "0.1", default-features = false, features = ["minijinja"] }
-
-[[test]]
-name = "upstream"
-path = "tests/upstream/main.rs"
