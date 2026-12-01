@@ -1,0 +1,170 @@
+//! What a Livewire component is, and the type-erased form the server drives.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use laravel::view::Html;
+use laravel::{Result, abort_with};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+
+/// A server-driven component. Its serialised fields are the state the browser holds between
+/// requests; `render` turns that state into HTML with a single root element.
+///
+/// ```ignore
+/// #[derive(Default, Serialize, Deserialize)]
+/// struct Counter { count: i64 }
+///
+/// impl Component for Counter {
+///     const NAME: &'static str = "counter";
+///
+///     fn render(&self) -> Html {
+///         Html::raw(format!(r#"<div><button wire:click="increment">+</button> {}</div>"#, self.count))
+///     }
+///
+///     async fn call(&mut self, method: &str, _: &[Value]) -> Result<Value> {
+///         match method {
+///             "increment" => self.count += 1,
+///             _ => return Err(livewire::unknown_method(Self::NAME, method)),
+///         }
+///         Ok(Value::Null)
+///     }
+/// }
+/// ```
+pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
+    /// The name the browser refers to the component by. Unique in the application.
+    const NAME: &'static str;
+
+    /// Runs once, when the component is first put on a page.
+    fn mount(&mut self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
+    /// The component's HTML. It must have exactly one root element.
+    fn render(&self) -> Html;
+
+    /// Runs a method the browser asked for and returns its result.
+    ///
+    /// Only methods named here can be called from the browser; reject everything else with
+    /// [`unknown_method`].
+    fn call(&mut self, method: &str, params: &[Value]) -> impl Future<Output = Result<Value>> + Send {
+        let error = unknown_method(Self::NAME, method);
+        let _ = params;
+        async { Err(error) }
+    }
+}
+
+/// The error for a method a component does not expose to the browser.
+pub fn unknown_method(component: &str, method: &str) -> laravel::Error {
+    abort_with(404, format!("Livewire component `{component}` has no callable method `{method}`."))
+}
+
+pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// A component of any type, as the request cycle sees it.
+pub(crate) trait AnyComponent: Send + Sync {
+    fn state(&self) -> Result<Map<String, Value>>;
+    fn render(&self) -> Html;
+    fn call<'a>(&'a mut self, method: &'a str, params: &'a [Value]) -> BoxFuture<'a, Result<Value>>;
+    /// Replaces the component with one rebuilt from `state`, so an update can never leave it
+    /// holding a value its type does not allow.
+    fn replace(&mut self, state: Map<String, Value>) -> Result<()>;
+}
+
+impl<C: Component> AnyComponent for C {
+    fn state(&self) -> Result<Map<String, Value>> {
+        match serde_json::to_value(self) {
+            Ok(Value::Object(state)) => Ok(state),
+            Ok(_) => Err(abort_with(500, format!("Livewire component `{}` must serialise to a JSON object.", C::NAME))),
+            Err(error) => Err(abort_with(500, format!("Livewire component `{}` can't be serialised: {error}", C::NAME))),
+        }
+    }
+
+    fn render(&self) -> Html {
+        Component::render(self)
+    }
+
+    fn call<'a>(&'a mut self, method: &'a str, params: &'a [Value]) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(Component::call(self, method, params))
+    }
+
+    fn replace(&mut self, state: Map<String, Value>) -> Result<()> {
+        *self = from_state::<C>(state)?;
+        Ok(())
+    }
+}
+
+pub(crate) fn from_state<C: Component>(state: Map<String, Value>) -> Result<C> {
+    serde_json::from_value(Value::Object(state))
+        .map_err(|error| abort_with(422, format!("Livewire component `{}` rejected its state: {error}", C::NAME)))
+}
+
+/// Sets the value at a dotted path such as `data.items.0.title`, creating objects on the way.
+pub(crate) fn set_path(state: &mut Map<String, Value>, path: &str, value: Value) -> Result<()> {
+    let invalid = || abort_with(422, format!("`{path}` is not a property that can be set."));
+    let mut segments = path.split('.');
+    let first = segments.next().filter(|segment| !segment.is_empty()).ok_or_else(invalid)?;
+    if !state.contains_key(first) {
+        return Err(invalid());
+    }
+
+    let mut target = state.get_mut(first).ok_or_else(invalid)?;
+    for segment in segments {
+        target = match target {
+            Value::Array(items) => {
+                let index: usize = segment.parse().map_err(|_| invalid())?;
+                if index >= items.len() {
+                    items.resize(index + 1, Value::Null);
+                }
+                &mut items[index]
+            }
+            Value::Object(fields) => fields.entry(segment).or_insert(Value::Null),
+            other => {
+                *other = Value::Object(Map::new());
+                let Value::Object(fields) = other else { unreachable!() };
+                fields.entry(segment).or_insert(Value::Null)
+            }
+        };
+    }
+    *target = value;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn state() -> Map<String, Value> {
+        let Value::Object(state) = json!({ "count": 1, "data": { "items": [{ "title": "a" }] } }) else {
+            unreachable!()
+        };
+        state
+    }
+
+    #[test]
+    fn paths_reach_into_objects_and_arrays() {
+        let mut state = state();
+        set_path(&mut state, "count", json!(2)).unwrap();
+        set_path(&mut state, "data.items.0.title", json!("b")).unwrap();
+        set_path(&mut state, "data.items.2.title", json!("c")).unwrap();
+        set_path(&mut state, "data.meta.draft", json!(true)).unwrap();
+
+        assert_eq!(
+            Value::Object(state),
+            json!({ "count": 2, "data": { "items": [{ "title": "b" }, null, { "title": "c" }], "meta": { "draft": true } } })
+        );
+    }
+
+    #[test]
+    fn unknown_properties_cannot_be_created() {
+        let mut state = state();
+
+        assert!(set_path(&mut state, "admin", json!(true)).is_err());
+        assert!(set_path(&mut state, "", json!(true)).is_err());
+        assert!(set_path(&mut state, "data.items.x", json!(true)).is_err());
+    }
+}

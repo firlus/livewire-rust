@@ -1,0 +1,20 @@
+[package]
+name = "livewire"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "A Livewire 4 server for Laravel Rust (unofficial, work in progress)."
+publish = false
+include = ["src/**", "public/**", "Cargo.toml"]
+
+[dependencies]
+hex = "0.4"
+hmac = "0.12"
+laravel-rust = { version = "0.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+laravel-rust = { version = "0.1", default-features = false, features = ["minijinja"] }

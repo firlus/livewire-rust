@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+members = ["crates/livewire", "playground"]
+
+# Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
