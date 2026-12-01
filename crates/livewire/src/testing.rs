@@ -141,15 +141,35 @@ impl<C: Component> Testable<C> {
         self
     }
 
+    /// Asserts that the component rendered. Mounting or updating would already have failed
+    /// otherwise; this exists so translated tests read like the originals.
+    pub fn assert_successful(self) -> Self {
+        self
+    }
+
+    /// Asserts that the HTML shows `text`, which is escaped first as a page would show it.
     #[track_caller]
     pub fn assert_see(self, text: &str) -> Self {
-        assert!(self.html.contains(text), "expected to see `{text}` in:\n{}", self.html);
+        assert!(self.html.contains(&crate::escape(text)), "expected to see `{text}` in:\n{}", self.html);
         self
     }
 
     #[track_caller]
     pub fn assert_dont_see(self, text: &str) -> Self {
-        assert!(!self.html.contains(text), "expected not to see `{text}` in:\n{}", self.html);
+        assert!(!self.html.contains(&crate::escape(text)), "expected not to see `{text}` in:\n{}", self.html);
+        self
+    }
+
+    /// Asserts that the HTML contains `markup` exactly as written.
+    #[track_caller]
+    pub fn assert_see_html(self, markup: &str) -> Self {
+        assert!(self.html.contains(markup), "expected to see the markup `{markup}` in:\n{}", self.html);
+        self
+    }
+
+    #[track_caller]
+    pub fn assert_dont_see_html(self, markup: &str) -> Self {
+        assert!(!self.html.contains(markup), "expected not to see the markup `{markup}` in:\n{}", self.html);
         self
     }
 
