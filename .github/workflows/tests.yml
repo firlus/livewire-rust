@@ -14,6 +14,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Ledger is up to date
+        run: |
+          git submodule update --init --depth 1 reference/livewire
+          python3 parity/extract_ledger.py --check
       - name: Test
         run: cargo test --workspace
       - name: Lint

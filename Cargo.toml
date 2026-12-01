@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/livewire", "playground"]
+members = ["crates/livewire", "crates/livewire-macros", "playground"]
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

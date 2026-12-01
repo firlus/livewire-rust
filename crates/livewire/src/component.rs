@@ -54,6 +54,44 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
         async { Ok(()) }
     }
 
+    /// Runs on every later request, after the component is rebuilt from its snapshot.
+    fn hydrate(&mut self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
+    /// Runs on every request after `mount` or `hydrate`, before updates and method calls.
+    fn booted(&mut self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
+    /// Runs before the browser changes the property at `path` to `value`.
+    fn updating(&mut self, path: &str, value: &Value) -> impl Future<Output = Result<()>> + Send {
+        let _ = (path, value);
+        async { Ok(()) }
+    }
+
+    /// Runs after the browser changed the property at `path` to `value`.
+    fn updated(&mut self, path: &str, value: &Value) -> impl Future<Output = Result<()>> + Send {
+        let _ = (path, value);
+        async { Ok(()) }
+    }
+
+    /// Runs before `render`. Unlike `render`, it may change the component.
+    fn rendering(&mut self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
+    /// Runs after `render`.
+    fn rendered(&mut self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
+    /// Runs at the end of every request, just before the component's state is written to its
+    /// snapshot.
+    fn dehydrate(&mut self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
     /// The component's HTML. It must have exactly one root element.
     fn render(&self, context: &Context<'_>) -> impl Future<Output = Result<Html>> + Send;
 
@@ -183,6 +221,13 @@ pub(crate) trait AnyComponent: Send + Sync {
     fn state(&self) -> Result<Map<String, Value>>;
     fn locked(&self) -> &'static [&'static str];
     fn boot(&mut self) -> BoxFuture<'_, Result<()>>;
+    fn hydrate(&mut self) -> BoxFuture<'_, Result<()>>;
+    fn booted(&mut self) -> BoxFuture<'_, Result<()>>;
+    fn updating<'a>(&'a mut self, path: &'a str, value: &'a Value) -> BoxFuture<'a, Result<()>>;
+    fn updated<'a>(&'a mut self, path: &'a str, value: &'a Value) -> BoxFuture<'a, Result<()>>;
+    fn rendering(&mut self) -> BoxFuture<'_, Result<()>>;
+    fn rendered(&mut self) -> BoxFuture<'_, Result<()>>;
+    fn dehydrate(&mut self) -> BoxFuture<'_, Result<()>>;
     fn render<'a>(&'a self, context: &'a Context<'a>) -> BoxFuture<'a, Result<Html>>;
     fn call<'a>(
         &'a mut self,
@@ -202,6 +247,34 @@ impl<C: Component> AnyComponent for C {
 
     fn boot(&mut self) -> BoxFuture<'_, Result<()>> {
         Box::pin(Component::boot(self))
+    }
+
+    fn hydrate(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Component::hydrate(self))
+    }
+
+    fn booted(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Component::booted(self))
+    }
+
+    fn updating<'a>(&'a mut self, path: &'a str, value: &'a Value) -> BoxFuture<'a, Result<()>> {
+        Box::pin(Component::updating(self, path, value))
+    }
+
+    fn updated<'a>(&'a mut self, path: &'a str, value: &'a Value) -> BoxFuture<'a, Result<()>> {
+        Box::pin(Component::updated(self, path, value))
+    }
+
+    fn rendering(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Component::rendering(self))
+    }
+
+    fn rendered(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Component::rendered(self))
+    }
+
+    fn dehydrate(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Component::dehydrate(self))
     }
 
     fn state(&self) -> Result<Map<String, Value>> {

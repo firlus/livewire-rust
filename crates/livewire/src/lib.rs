@@ -17,6 +17,8 @@
 //! ```
 
 mod component;
+#[doc(hidden)]
+pub mod __private;
 mod session;
 mod snapshot;
 pub mod testing;
@@ -36,6 +38,30 @@ use crate::component::{AnyComponent, ValidationFailed, from_state, set_path};
 pub use crate::component::{Component, Context, Effects, Errors, unknown_method};
 pub use crate::session::session;
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
+/// Implements [`Component`] from an inherent `impl` block.
+///
+/// The block's `render` method renders the component. Methods named after lifecycle hooks
+/// (`boot`, `mount`, `hydrate`, `booted`, `updating`, `updated`, `updating_<property>`,
+/// `updated_<property>`, `rendering`, `rendered`, `dehydrate`) become those hooks. Every other
+/// `pub` method can be called from the browser under its camel-case name, with its arguments
+/// read from the call's parameters; an `&mut Effects` argument gets the request's effects.
+/// Methods that are not `pub` can't be called from the browser.
+///
+/// Methods may be `async` and may return a value or a `laravel::Result` of one.
+///
+/// ```ignore
+/// #[livewire::component(name = "counter", locked = ["id"])]
+/// impl Counter {
+///     fn render(&self) -> Html {
+///         Html::raw(format!("<div>{}</div>", self.count))
+///     }
+///
+///     pub fn increment(&mut self, by: Option<i64>) {
+///         self.count += by.unwrap_or(1);
+///     }
+/// }
+/// ```
+pub use livewire_rust_macros::component;
 
 /// Where the client posts updates. Any path works: the client reads it from the script tag.
 pub const UPDATE_URI: &str = "/livewire/update";
@@ -132,11 +158,18 @@ impl Livewire {
     pub(crate) async fn mount<C: Component>(&self, mut component: C) -> Result<(Snapshot, String)> {
         component.boot().await?;
         component.mount().await?;
+        component.booted().await?;
 
         let id = laravel::str::random(20);
+        let errors = Errors::new();
+        component.rendering().await?;
+        let html = Component::render(&component, &Context { id: &id, errors: &errors }).await?.to_string();
+        component.rendered().await?;
+        component.dehydrate().await?;
+
         let snapshot = Snapshot::new(&id, C::NAME, &AnyComponent::state(&component)?);
         let html = with_root_attributes(
-            &Component::render(&component, &Context { id: &id, errors: &Errors::new() }).await?.to_string(),
+            &html,
             &[
                 ("wire:snapshot", &snapshot.encode(&self.key)),
                 ("wire:effects", "{}"),
@@ -157,21 +190,46 @@ impl Livewire {
     ) -> Result<Updated> {
         let snapshot = Snapshot::decode(encoded, &self.key)?;
         let name = snapshot.name().to_owned();
-        let hydrate = self
+        let hydrate = *self
             .components
             .get(name.as_str())
             .ok_or_else(|| abort_with(404, format!("No Livewire component is registered as `{name}`.")))?;
 
+        self.update_with(snapshot, hydrate, updates, calls).await
+    }
+
+    /// As [`update`](Self::update), for a component type known to the caller. Tests use it so
+    /// their components need not be registered.
+    pub(crate) async fn update_as<C: Component>(
+        &self,
+        encoded: &str,
+        updates: &Map<String, Value>,
+        calls: &[Call],
+    ) -> Result<Updated> {
+        let snapshot = Snapshot::decode(encoded, &self.key)?;
+        if snapshot.name() != C::NAME {
+            return Err(abort_with(422, format!("The snapshot belongs to `{}`, not `{}`.", snapshot.name(), C::NAME)));
+        }
+
+        self.update_with(snapshot, |state| Ok(Box::new(from_state::<C>(state)?)), updates, calls).await
+    }
+
+    async fn update_with(
+        &self,
+        snapshot: Snapshot,
+        hydrate: Hydrator,
+        updates: &Map<String, Value>,
+        calls: &[Call],
+    ) -> Result<Updated> {
+        let name = snapshot.name().to_owned();
+
         let mut component = hydrate(snapshot.state())?;
         component.boot().await?;
+        component.hydrate().await?;
+        component.booted().await?;
 
-        if !updates.is_empty() {
-            let mut state = component.state()?;
-            for (path, value) in updates {
-                refuse_locked(component.locked(), path)?;
-                set_path(&mut state, path, value.clone())?;
-            }
-            component.replace(state)?;
+        for (path, value) in updates {
+            apply_update(&mut *component, path, value).await?;
         }
 
         let mut effects = Effects {
@@ -189,10 +247,7 @@ impl Livewire {
                     let [Value::String(path), value] = call.params.as_slice() else {
                         return Err(abort_with(422, "`$set` takes a property path and a value."));
                     };
-                    refuse_locked(component.locked(), path)?;
-                    let mut state = component.state()?;
-                    set_path(&mut state, path, value.clone())?;
-                    component.replace(state)?;
+                    apply_update(&mut *component, path, value).await?;
                     Value::Null
                 }
                 method if method.starts_with('$') => {
@@ -207,16 +262,20 @@ impl Livewire {
         }
 
         let id = snapshot.id().to_owned();
-        let mut next = Snapshot::new(&id, &name, &component.state()?);
-        next.memo = snapshot.memo;
-        next.memo.insert("errors".into(), errors_for_memo(&effects.errors));
         let html = if effects.skip_render {
             None
         } else {
+            component.rendering().await?;
             let context = Context { id: &id, errors: &effects.errors };
             let html = component.render(&context).await?.to_string();
+            component.rendered().await?;
             Some(with_root_attributes(&html, &[("wire:id", &id), ("wire:name", &name)])?)
         };
+        component.dehydrate().await?;
+
+        let mut next = Snapshot::new(&id, &name, &component.state()?);
+        next.memo = snapshot.memo;
+        next.memo.insert("errors".into(), errors_for_memo(&effects.errors));
 
         let mut sent = Map::new();
         sent.insert("returns".into(), json!(returns));
@@ -237,6 +296,18 @@ impl Livewire {
             errors: effects.errors,
         })
     }
+}
+
+/// Changes one property as the browser asked, with the hooks around it.
+async fn apply_update(component: &mut dyn AnyComponent, path: &str, value: &Value) -> Result<()> {
+    refuse_locked(component.locked(), path)?;
+    component.updating(path, value).await?;
+
+    let mut state = component.state()?;
+    set_path(&mut state, path, value.clone())?;
+    component.replace(state)?;
+
+    component.updated(path, value).await
 }
 
 fn refuse_locked(locked: &[&str], path: &str) -> Result<()> {

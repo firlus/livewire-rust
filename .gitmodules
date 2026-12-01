@@ -1,0 +1,3 @@
+[submodule "reference/livewire"]
+	path = reference/livewire
+	url = https://github.com/livewire/livewire.git

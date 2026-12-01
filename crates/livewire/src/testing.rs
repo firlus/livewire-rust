@@ -73,7 +73,7 @@ impl<C: Component> Testable<C> {
 
     async fn request(mut self, updates: Map<String, Value>, calls: Vec<Call>) -> Result<Self> {
         let livewire = resolve::<crate::Livewire>().await?;
-        let updated = livewire.update(&self.encoded, &updates, &calls).await?;
+        let updated = livewire.update_as::<C>(&self.encoded, &updates, &calls).await?;
 
         self.snapshot = updated.snapshot;
         self.encoded = updated.encoded;
