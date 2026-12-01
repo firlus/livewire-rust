@@ -11,6 +11,7 @@ const HOOKS: [&str; 7] = ["boot", "booted", "mount", "hydrate", "dehydrate", "re
 pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     let mut name: Option<LitStr> = None;
     let mut locked: Vec<LitStr> = Vec::new();
+    let mut url: Option<syn::ExprArray> = None;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
             name = Some(meta.value()?.parse()?);
@@ -21,14 +22,39 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
                 locked.push(syn::parse2(quote!(#element))?);
             }
             Ok(())
+        } else if meta.path.is_ident("url") {
+            url = Some(meta.value()?.parse()?);
+            Ok(())
         } else {
-            Err(meta.error("expected `name = \"...\"` or `locked = [\"...\"]`"))
+            Err(meta.error("expected `name = \"...\"`, `locked = [\"...\"]` or `url = [...]`"))
         }
     });
     parse_macro_input!(arguments with parser);
-    let block = parse_macro_input!(input as ItemImpl);
+    let mut block = parse_macro_input!(input as ItemImpl);
 
-    match expand(&block, name, &locked) {
+    // `#[on("event")]` on a method makes it a listener. The attribute means nothing to the
+    // compiler, so it is taken off before the block is emitted.
+    let mut listeners: Vec<(LitStr, String)> = Vec::new();
+    let mut renderless: Vec<String> = Vec::new();
+    for item in &mut block.items {
+        let ImplItem::Fn(function) = item else { continue };
+        let mut kept = Vec::new();
+        for attribute in function.attrs.drain(..) {
+            if attribute.path().is_ident("on") {
+                match attribute.parse_args::<LitStr>() {
+                    Ok(event) => listeners.push((event, camel(&function.sig.ident.to_string()))),
+                    Err(error) => return error.to_compile_error().into(),
+                }
+            } else if attribute.path().is_ident("renderless") {
+                renderless.push(camel(&function.sig.ident.to_string()));
+            } else {
+                kept.push(attribute);
+            }
+        }
+        function.attrs = kept;
+    }
+
+    match expand(&block, name, &locked, &listeners, &renderless, url.as_ref()) {
         Ok(tokens) => tokens.into(),
         Err(error) => {
             let error = error.to_compile_error();
@@ -37,7 +63,14 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
-fn expand(block: &ItemImpl, name: Option<LitStr>, locked: &[LitStr]) -> syn::Result<Tokens> {
+fn expand(
+    block: &ItemImpl,
+    name: Option<LitStr>,
+    locked: &[LitStr],
+    listeners: &[(LitStr, String)],
+    renderless: &[String],
+    url: Option<&syn::ExprArray>,
+) -> syn::Result<Tokens> {
     if let Some((_, path, _)) = &block.trait_ {
         return Err(syn::Error::new_spanned(path, "`#[livewire::component]` goes on an inherent `impl` block"));
     }
@@ -128,7 +161,11 @@ fn expand(block: &ItemImpl, name: Option<LitStr>, locked: &[LitStr]) -> syn::Res
     // Public methods that are not hooks are what the browser may call.
     let methods = functions
         .iter()
-        .filter(|function| matches!(function.vis, Visibility::Public(_)) && !is_hook(&function.sig.ident.to_string()))
+        .filter(|function| {
+            let name = function.sig.ident.to_string();
+            let listens = listeners.iter().any(|(_, method)| *method == camel(&name));
+            (matches!(function.vis, Visibility::Public(_)) || listens) && !is_hook(&name)
+        })
         .map(|function| {
             let ident = &function.sig.ident;
             let method = camel(&ident.to_string());
@@ -160,12 +197,33 @@ fn expand(block: &ItemImpl, name: Option<LitStr>, locked: &[LitStr]) -> syn::Res
             }
         });
 
+    let url = url.map(|url| {
+        let elements = url.elems.iter();
+        quote!(const URL: &'static [::livewire::Url] = &[#(#elements),*];)
+    });
+    let exception = named("exception").map(|function| {
+        let ident = &function.sig.ident;
+        let call = quote!(Self::#ident(self, error));
+        let call = if function.sig.asyncness.is_some() { quote!(#call.await) } else { call };
+        quote! {
+            async fn exception(&mut self, error: &::livewire::__private::Error) -> bool {
+                #call
+            }
+        }
+    });
+    let listener_events = listeners.iter().map(|(event, _)| event);
+    let listener_methods = listeners.iter().map(|(_, method)| method);
+
     Ok(quote! {
         #block
 
         impl #impl_generics ::livewire::Component for #ty #where_clause {
             const NAME: &'static str = #name;
             const LOCKED: &'static [&'static str] = &[#(#locked),*];
+            const RENDERLESS: &'static [&'static str] = &[#(#renderless),*];
+            #url
+            #exception
+            const LISTENERS: &'static [(&'static str, &'static str)] = &[#((#listener_events, #listener_methods)),*];
 
             #(#hooks)*
             #(#update_hooks)*
@@ -187,12 +245,22 @@ fn expand(block: &ItemImpl, name: Option<LitStr>, locked: &[LitStr]) -> syn::Res
     })
 }
 
-/// A call to one of the user's hooks, passing only as many arguments as it declares.
+/// A call to one of the user's hooks. Its arguments are filled in order from `arguments`, as
+/// many as it declares; an `Effects` argument anywhere gets the request's effects.
 fn invoke(function: &ImplItemFn, arguments: &[Tokens]) -> Tokens {
     let ident = &function.sig.ident;
-    let declared = function.sig.inputs.len().saturating_sub(1);
-    let arguments = &arguments[..declared.min(arguments.len())];
-    let call = quote!(Self::#ident(self, #(#arguments),*));
+    let mut positional = arguments.iter();
+    let passed: Vec<Tokens> = function
+        .sig
+        .inputs
+        .iter()
+        .skip(1)
+        .filter_map(|argument| {
+            let FnArg::Typed(argument) = argument else { return None };
+            if is_effects(&argument.ty) { Some(quote!(&mut ::livewire::effects())) } else { positional.next().cloned() }
+        })
+        .collect();
+    let call = quote!(Self::#ident(self, #(#passed),*));
     let call = if function.sig.asyncness.is_some() { quote!(#call.await) } else { call };
 
     if returns_result(function) { quote!(#call?;) } else { quote!(#call;) }
@@ -200,7 +268,7 @@ fn invoke(function: &ImplItemFn, arguments: &[Tokens]) -> Tokens {
 
 fn is_hook(name: &str) -> bool {
     HOOKS.contains(&name)
-        || matches!(name, "render" | "updating" | "updated")
+        || matches!(name, "render" | "updating" | "updated" | "exception")
         || ["updating_", "updated_", "hydrate_", "dehydrate_"].iter().any(|prefix| name.starts_with(prefix))
 }
 

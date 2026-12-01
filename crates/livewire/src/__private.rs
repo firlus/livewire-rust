@@ -1,6 +1,6 @@
 //! Support for the code `#[livewire::component]` generates. Not a public API.
 
-pub use laravel::Result;
+pub use laravel::{Error, Result};
 pub use laravel::view::Html;
 use laravel::abort_with;
 use serde::Serialize;

@@ -39,10 +39,20 @@ pub struct Testable<C: Component> {
 ///
 /// Fails as [`mount`](crate::mount) does.
 pub async fn test<C: Component>(component: C) -> Result<Testable<C>> {
-    let livewire = resolve::<crate::Livewire>().await?;
-    let (snapshot, html) = livewire.mount(component).await?;
+    test_with_query(component, "").await
+}
 
-    Ok(Testable { encoded: snapshot.encode(&livewire.key), snapshot, html, effects: Value::Null, returns: Vec::new(), errors: Errors::new(), component: PhantomData })
+/// Mounts a component as if its page had been opened with a query string.
+/// PHP: `Livewire::withQueryParams([...])->test(...)`.
+///
+/// # Errors
+///
+/// Fails as [`mount`](crate::mount) does.
+pub async fn test_with_query<C: Component>(component: C, query: &str) -> Result<Testable<C>> {
+    let livewire = resolve::<crate::Livewire>().await?;
+    let (snapshot, html, effects) = livewire.mount(component, &crate::parse_query(query)).await?;
+
+    Ok(Testable { encoded: snapshot.encode(&livewire.key), snapshot, html, effects, returns: Vec::new(), errors: Errors::new(), component: PhantomData })
 }
 
 impl<C: Component> Testable<C> {
@@ -61,9 +71,13 @@ impl<C: Component> Testable<C> {
 
     /// Calls a method, as `wire:click` would.
     pub async fn call(self, method: &str, params: impl IntoIterator<Item = Value>) -> Result<Self> {
-        let call = Call { method: method.to_owned(), params: params.into_iter().collect() };
+        self.request(Map::new(), vec![Call::new(method, params)]).await
+    }
 
-        self.request(Map::new(), vec![call]).await
+    /// Sends property updates and several method calls in one request, as the client does when
+    /// actions happen close together.
+    pub async fn update(self, updates: Map<String, Value>, calls: Vec<Call>) -> Result<Self> {
+        self.request(updates, calls).await
     }
 
     /// Re-renders the component without changing it.
@@ -96,6 +110,12 @@ impl<C: Component> Testable<C> {
     /// The HTML of the last render.
     pub fn html(&self) -> &str {
         &self.html
+    }
+
+    /// The component's current snapshot as the browser holds it: signed JSON, as an update
+    /// request carries it.
+    pub fn encoded(&self) -> &str {
+        &self.encoded
     }
 
     /// The component's current snapshot.

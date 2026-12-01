@@ -1,0 +1,49 @@
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_throws_method_not_found_exception_when_action_missing|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_can_only_call_methods_defined_by_user|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_can_only_set_public_properties|
+ADAPTED|src/Tests/ComponentsAreSecureUnitTest.php|test_data_cannot_be_tampered_with_on_frontend|Testable cannot swap in a tampered snapshot, so the test posts the tampered snapshot of a rendered page to /livewire/update and asserts 419 (file builds its own app with registered components instead of common::create)
+ADAPTED|src/Tests/ComponentsAreSecureUnitTest.php|test_id_cannot_be_tampered_with_on_frontend|same as above: tampered memo.id posted to /livewire/update, asserts 419
+ADAPTED|src/Tests/ComponentsAreSecureUnitTest.php|test_component_name_cannot_be_tampered_with_on_frontend|same as above: memo.name changed to the registered "unsafe" component, posted to /livewire/update, asserts 419 (a successful hijack would panic into a 500)
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_mount_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_boot_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_booted_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_hydrate_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_dehydrate_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_updating_hook_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_updated_hook_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_rendering_from_frontend|
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_rendered_from_frontend|
+PENDING|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_exception_from_frontend|There is no `exception` hook and the macro's `is_hook` does not reserve the name, so `pub fn exception(&mut self, e: Value)` in a `#[livewire::component]` block is browser-callable: `livewire(C::default()).await?.call("exception", []).await` returns Ok (verified). The test would add `pub fn exception` to LifecycleMethodStub and assert the call fails with 404.
+SKIPPED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_trait_mount_variant_from_frontend|PHP traits: `mountStubTrait` is a hook only because the class uses a trait named StubTrait
+SKIPPED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_trait_boot_variant_from_frontend|PHP traits: `bootStubTrait` is a hook only because the class uses a trait named StubTrait
+SKIPPED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_trait_booted_variant_from_frontend|PHP traits: `bootedStubTrait` is a hook only because the class uses a trait named StubTrait
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_hydrate_property_variant_from_frontend|
+SKIPPED|src/Tests/ComponentsAreSecureUnitTest.php|test_cannot_call_with_from_frontend|Blade views: `with()` is the SupportWithMethod hook that passes extra data to the Blade view; `render` returns Html here, so no method named `with` has framework meaning
+PORTED|src/Tests/ComponentsAreSecureUnitTest.php|test_can_call_methods_that_share_lifecycle_prefix_but_are_not_lifecycle_hooks|
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_validates_safe_classes|PHP class instantiation from payloads: SecurityPolicy is a deny list of PHP class names for synthesizers; nothing here instantiates a type named by a snapshot
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_console_command_classes|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_subclasses_of_denied_classes|PHP class instantiation from payloads (deny list of PHP classes, PHP subclassing)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_process_class|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_can_add_classes_to_denylist|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_broadcast_event_class|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_queue_job_class|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_mailable_class|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_guzzle_fn_stream_class|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_flysystem_sharded_prefix_url_generator_class|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_rejects_laravel_prompts_terminal_class|PHP class instantiation from payloads (deny list of PHP classes)
+SKIPPED|src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php|test_get_denied_classes_returns_list|PHP class instantiation from payloads (deny list of PHP classes)
+PENDING|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_rejects_property_paths_exceeding_max_depth|No depth limit on property paths: `.set("data.a.a…" (16 segments), "value")` returns Ok and stores the value (verified); upstream rejects it at its default limit of 10. Test would assert that set fails with an error naming max_nesting_depth.
+PORTED|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_allows_property_paths_within_max_depth|
+PENDING|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_allows_exactly_max_depth|Needs a configurable `payload.max_nesting_depth` (set to 5): `.set("data.a.b.c.d", "value")` must succeed at exactly the limit
+PENDING|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_rejects_one_over_max_depth|Needs a configurable `payload.max_nesting_depth` (set to 5): `.set("data.a.b.c.d.e", "value")` must fail; today it succeeds
+PENDING|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_depth_limit_can_be_disabled|Needs a configurable `payload.max_nesting_depth` that can be turned off (None): a 21-segment set must then succeed
+PENDING|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_depth_limit_can_be_customized|Needs a configurable `payload.max_nesting_depth` (set to 3): `.set("data.a.b.c", "value")` must fail; today it succeeds
+PENDING|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_single_level_property_always_works|Needs a configurable `payload.max_nesting_depth` (set to 1): `.set("data", {"foo":"bar"})` must still succeed at the minimum limit
+PENDING|src/Mechanisms/HandleComponents/NestingDepthUnitTest.php|test_deep_nesting_attack_is_blocked_quickly|No depth limit: 100 sets of `"data" + ".a"*100 + i` are all accepted (0 of 100 rejected, verified); upstream rejects all 100 in under a second. Worse, see the stack overflow below.
+PENDING|src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php|test_checksum_failure_is_recorded|No rate limiting of checksum failures in src. Test would POST a snapshot with checksum "invalid-checksum" to /livewire/update and assert one recorded failure under `livewire-checksum-failures:<ip>`
+PENDING|src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php|test_multiple_failures_are_tracked|No rate limiting of checksum failures: 5 invalid posts must record 5 failures
+PENDING|src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php|test_blocks_after_max_failures|No rate limiting of checksum failures: 15 posts with an invalid checksum all answer 419 (verified); upstream answers 429 "Too many invalid Livewire requests" from the 11th
+PENDING|src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php|test_valid_checksum_does_not_record_failure|No rate limiting of checksum failures: needs the failure counter to assert that it stays 0 after a valid request
+PENDING|src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php|test_rate_limit_blocks_even_valid_requests_when_limit_exceeded|No rate limiting of checksum failures: after 15 invalid posts a valid snapshot still answers 200 (verified); upstream answers 429
+PENDING|src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php|test_rate_limit_is_only_checked_once_per_request|No rate limiting of checksum failures. Upstream asserts with a Mockery spy that `tooManyAttempts` runs once for three verifications in one request; here it needs the limiter plus an observable check count for one POST carrying three components
+PENDING|src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php|test_rate_limit_is_checked_again_on_new_request|No rate limiting of checksum failures. Same spy-based assertion: two POSTs must mean two checks, so it needs the limiter plus an observable check count

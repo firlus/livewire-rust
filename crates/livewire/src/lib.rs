@@ -17,10 +17,15 @@
 //! ```
 
 mod component;
+mod config;
+mod effects;
+mod guard;
+mod props;
 #[doc(hidden)]
 pub mod __private;
 mod session;
 mod snapshot;
+mod url;
 pub mod testing;
 
 use std::collections::HashMap;
@@ -35,9 +40,17 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::component::{AnyComponent, ValidationFailed, from_state, set_path};
-pub use crate::component::{Component, Context, Effects, Errors, unknown_method};
+pub use crate::component::{Component, Context, Errors, unknown_method};
+pub use crate::config::LivewireConfig;
+pub use crate::effects::{Effects, effects};
+pub use crate::guard::{
+    CannotUpdateLockedProperty, CorruptComponentPayload, MethodNotFound, PathTooDeep, PayloadTooLarge, TooManyCalls,
+    TooManyComponents, TooManyInvalidRequests,
+};
+pub use crate::props::{all, except, fill, only, pull, pull_all, reset, reset_all, reset_except};
 pub use crate::session::session;
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
+pub use crate::url::{Url, parse_query};
 /// Implements [`Component`] from an inherent `impl` block.
 ///
 /// The block's `render` method renders the component. Methods named after lifecycle hooks
@@ -97,6 +110,10 @@ impl LivewireServiceProvider {
 }
 
 impl ServiceProvider for LivewireServiceProvider {
+    fn config(&self, config: &mut laravel::config::Config, _: &laravel::config::Env) {
+        config.set(LivewireConfig::default());
+    }
+
     fn register(&self, app: &mut Registrar) {
         let components = Arc::new(self.components.clone());
 
@@ -108,7 +125,13 @@ impl ServiceProvider for LivewireServiceProvider {
                     abort_with(500, "Livewire signs component state with the application key; set `APP_KEY`.")
                 })?;
 
-                Ok(Livewire { key: key.into_bytes(), components })
+                Ok(Livewire {
+                    key: key.into_bytes(),
+                    components,
+                    config: app.config().section::<LivewireConfig>().clone(),
+                    debug: app.config().app.debug,
+                    checksum_failures: guard::ChecksumFailures::default(),
+                })
             }
         });
 
@@ -126,6 +149,9 @@ impl ServiceProvider for LivewireServiceProvider {
 pub struct Livewire {
     key: Vec<u8>,
     components: Arc<HashMap<&'static str, Hydrator>>,
+    config: LivewireConfig,
+    debug: bool,
+    checksum_failures: guard::ChecksumFailures,
 }
 
 /// What one component sends back to the browser after an update.
@@ -151,34 +177,85 @@ pub struct Call {
     pub method: String,
     #[serde(default)]
     pub params: Vec<Value>,
+    /// What the client says about the call, such as `{"renderless": true}` for
+    /// `wire:click.renderless`.
+    #[serde(default)]
+    pub metadata: Map<String, Value>,
+}
+
+impl Call {
+    pub fn new(method: impl Into<String>, params: impl IntoIterator<Item = Value>) -> Self {
+        Self { method: method.into(), params: params.into_iter().collect(), metadata: Map::new() }
+    }
+
+    /// Marks the call as one that needs no re-render. HTML: `wire:click.renderless`.
+    #[must_use]
+    pub fn renderless(mut self) -> Self {
+        self.metadata.insert("renderless".into(), Value::Bool(true));
+        self
+    }
 }
 
 impl Livewire {
     /// Renders a component for the first time, with the attributes the client boots from.
-    pub(crate) async fn mount<C: Component>(&self, mut component: C) -> Result<(Snapshot, String)> {
-        component.boot().await?;
-        component.mount().await?;
-        component.booted().await?;
-
+    /// Returns its snapshot, its HTML and the effects of mounting it.
+    pub(crate) async fn mount<C: Component>(
+        &self,
+        mut component: C,
+        query: &Map<String, Value>,
+    ) -> Result<(Snapshot, String, Value)> {
         let id = laravel::str::random(20);
-        let errors = Errors::new();
-        component.rendering().await?;
-        let html = Component::render(&component, &Context { id: &id, errors: &errors }).await?.to_string();
-        component.rendered().await?;
-        component.dehydrate().await?;
+        let effects = Effects::new(&id, Errors::new());
 
-        let snapshot = Snapshot::new(&id, C::NAME, &AnyComponent::state(&component)?);
+        let html = effects
+            .scope(async {
+                component.boot().await?;
+                read_url_properties(&mut component, query)?;
+                component.mount().await?;
+                component.booted().await?;
+
+                component.rendering().await?;
+                let errors = effects.errors();
+                let html = Component::render(&component, &Context { id: &id, errors: &errors }).await?.to_string();
+                component.rendered().await?;
+                component.dehydrate().await?;
+
+                Ok::<_, laravel::Error>(html)
+            })
+            .await?;
+
+        let mut snapshot = Snapshot::new(&id, C::NAME, &AnyComponent::state(&component)?);
+        let mut sent = Map::new();
+        if !C::URL.is_empty() {
+            let tracked: Map<String, Value> = C::URL.iter().map(|url| (url.property.to_owned(), url.effect())).collect();
+            sent.insert("url".into(), Value::Object(tracked));
+        }
+        if !C::LISTENERS.is_empty() {
+            let mut events: Vec<&str> = C::LISTENERS.iter().map(|(event, _)| *event).collect();
+            events.dedup();
+            sent.insert("listeners".into(), json!(events));
+        }
+        {
+            let mut inner = effects.lock();
+            snapshot.memo.insert("errors".into(), errors_for_memo(&inner.errors));
+            sent.extend(std::mem::take(&mut inner.extra));
+            if !inner.dispatches.is_empty() {
+                sent.insert("dispatches".into(), Value::Array(std::mem::take(&mut inner.dispatches)));
+            }
+        }
+        let sent = Value::Object(sent);
+
         let html = with_root_attributes(
             &html,
             &[
                 ("wire:snapshot", &snapshot.encode(&self.key)),
-                ("wire:effects", "{}"),
+                ("wire:effects", &sent.to_string()),
                 ("wire:id", &id),
                 ("wire:name", C::NAME),
             ],
         )?;
 
-        Ok((snapshot, html))
+        Ok((snapshot, html, sent))
     }
 
     /// Applies property updates and method calls to the component a snapshot describes.
@@ -188,7 +265,7 @@ impl Livewire {
         updates: &Map<String, Value>,
         calls: &[Call],
     ) -> Result<Updated> {
-        let snapshot = Snapshot::decode(encoded, &self.key)?;
+        let snapshot = self.decode(encoded)?;
         let name = snapshot.name().to_owned();
         let hydrate = *self
             .components
@@ -206,12 +283,27 @@ impl Livewire {
         updates: &Map<String, Value>,
         calls: &[Call],
     ) -> Result<Updated> {
-        let snapshot = Snapshot::decode(encoded, &self.key)?;
+        let snapshot = self.decode(encoded)?;
         if snapshot.name() != C::NAME {
             return Err(abort_with(422, format!("The snapshot belongs to `{}`, not `{}`.", snapshot.name(), C::NAME)));
         }
 
         self.update_with(snapshot, |state| Ok(Box::new(from_state::<C>(state)?)), updates, calls).await
+    }
+
+    /// Verifies and parses a snapshot.
+    fn decode(&self, encoded: &str) -> Result<Snapshot> {
+        Snapshot::decode(encoded, &self.key).map_err(|_| self.refuse(419, CorruptComponentPayload {}))
+    }
+
+    /// The error for a request that only a broken or hostile client sends. In debug mode it is
+    /// reported, because there it usually means a bug in the application.
+    fn refuse(&self, status: u16, error: impl std::error::Error + Send + Sync + 'static) -> laravel::Error {
+        let error = laravel::Error::new(status, error);
+        if self.debug {
+            laravel::report(error.clone());
+        }
+        error
     }
 
     async fn update_with(
@@ -222,69 +314,90 @@ impl Livewire {
         calls: &[Call],
     ) -> Result<Updated> {
         let name = snapshot.name().to_owned();
+        if let Some(max) = self.config.max_calls
+            && calls.len() > max
+        {
+            return Err(laravel::Error::new(422, TooManyCalls { count: calls.len(), max }));
+        }
 
         let mut component = hydrate(snapshot.state())?;
-        component.boot().await?;
-        component.hydrate().await?;
-        component.booted().await?;
-
-        for (path, value) in updates {
-            apply_update(&mut *component, path, value).await?;
-        }
-
-        let mut effects = Effects {
-            id: snapshot.id().to_owned(),
-            errors: errors_in(&snapshot.memo),
-            dispatches: Vec::new(),
-            extra: Map::new(),
-            skip_render: false,
-        };
-        let mut returns = Vec::with_capacity(calls.len());
-        for call in calls {
-            returns.push(match call.method.as_str() {
-                "$refresh" | "$commit" => Value::Null,
-                "$set" => {
-                    let [Value::String(path), value] = call.params.as_slice() else {
-                        return Err(abort_with(422, "`$set` takes a property path and a value."));
-                    };
-                    apply_update(&mut *component, path, value).await?;
-                    Value::Null
-                }
-                method if method.starts_with('$') => {
-                    return Err(abort_with(404, format!("`{method}` is not supported yet.")));
-                }
-                method => match component.call(method, &call.params, &mut effects).await {
-                    Ok(returned) => returned,
-                    Err(error) if error.is::<ValidationFailed>() => break,
-                    Err(error) => return Err(error),
-                },
-            });
-        }
-
         let id = snapshot.id().to_owned();
-        let html = if effects.skip_render {
-            None
-        } else {
-            component.rendering().await?;
-            let context = Context { id: &id, errors: &effects.errors };
-            let html = component.render(&context).await?.to_string();
-            component.rendered().await?;
-            Some(with_root_attributes(&html, &[("wire:id", &id), ("wire:name", &name)])?)
-        };
-        component.dehydrate().await?;
+        let effects = Effects::new(&id, errors_in(&snapshot.memo));
 
+        let (html, returns) = effects
+            .scope(async {
+                component.boot().await?;
+                component.hydrate().await?;
+                component.booted().await?;
+
+                for (path, value) in updates {
+                    self.apply_update(&mut *component, path, value).await?;
+                }
+
+                let mut returns = Vec::with_capacity(calls.len());
+                let mut renderless = !calls.is_empty();
+                for call in calls {
+                    let mut handle = effects.clone();
+                    renderless &= call.metadata.get("renderless") == Some(&Value::Bool(true))
+                        || is_renderless(&*component, &call.method, &call.params);
+                    let outcome = match call.method.as_str() {
+                        "$refresh" | "$commit" => Ok(Value::Null),
+                        "$set" => {
+                            let [Value::String(path), value] = call.params.as_slice() else {
+                                return Err(abort_with(422, "`$set` takes a property path and a value."));
+                            };
+                            self.apply_update(&mut *component, path, value).await.map(|()| Value::Null)
+                        }
+                        "__dispatch" => dispatch_to_listener(&mut *component, &call.params, &mut handle).await,
+                        method if method.starts_with('$') || method.starts_with("__") => {
+                            return Err(abort_with(404, format!("`{method}` is not supported yet.")));
+                        }
+                        method => component.call(method, &call.params, &mut handle).await,
+                    };
+                    match outcome {
+                        Ok(returned) => returns.push(returned),
+                        Err(error) if error.is::<ValidationFailed>() => break,
+                        Err(error) if error.is::<MethodNotFound>() => {
+                            // Which methods exist is nobody's business outside debug mode.
+                            return Err(if self.debug { self.refuse(404, MethodNotFound::of(&error)) } else { laravel::abort(419) });
+                        }
+                        // The component may deal with a failed method itself.
+                        Err(error) if component.exception(&error).await => returns.push(Value::Null),
+                        Err(error) => return Err(error),
+                    }
+                }
+                if renderless {
+                    effects.skip_render();
+                }
+
+                let html = if effects.lock().skip_render {
+                    None
+                } else {
+                    component.rendering().await?;
+                    let errors = effects.errors();
+                    let html = component.render(&Context { id: &id, errors: &errors }).await?.to_string();
+                    component.rendered().await?;
+                    Some(with_root_attributes(&html, &[("wire:id", &id), ("wire:name", &name)])?)
+                };
+                component.dehydrate().await?;
+
+                Ok((html, returns))
+            })
+            .await?;
+
+        let mut inner = effects.lock();
         let mut next = Snapshot::new(&id, &name, &component.state()?);
         next.memo = snapshot.memo;
-        next.memo.insert("errors".into(), errors_for_memo(&effects.errors));
+        next.memo.insert("errors".into(), errors_for_memo(&inner.errors));
 
         let mut sent = Map::new();
         sent.insert("returns".into(), json!(returns));
         if let Some(html) = &html {
             sent.insert("html".into(), json!(html));
         }
-        sent.extend(effects.extra);
-        if !effects.dispatches.is_empty() {
-            sent.insert("dispatches".into(), Value::Array(effects.dispatches));
+        sent.extend(std::mem::take(&mut inner.extra));
+        if !inner.dispatches.is_empty() {
+            sent.insert("dispatches".into(), Value::Array(std::mem::take(&mut inner.dispatches)));
         }
 
         Ok(Updated {
@@ -293,30 +406,118 @@ impl Livewire {
             html,
             effects: Value::Object(sent),
             returns,
-            errors: effects.errors,
+            errors: std::mem::take(&mut inner.errors),
         })
     }
 }
 
-/// Changes one property as the browser asked, with the hooks around it.
-async fn apply_update(component: &mut dyn AnyComponent, path: &str, value: &Value) -> Result<()> {
-    refuse_locked(component.locked(), path)?;
-    component.updating(path, value).await?;
+/// Sets the component's URL-tracked properties from the query string it is mounted with.
+fn read_url_properties<C: Component>(component: &mut C, query: &Map<String, Value>) -> Result<()> {
+    for url in C::URL {
+        let Some(parameter) = query.get(url.name()) else { continue };
+        let state = AnyComponent::state(component)?;
+        let current = state.get(url.property).cloned().unwrap_or(Value::Null);
 
-    let mut state = component.state()?;
-    set_path(&mut state, path, value.clone())?;
-    component.replace(state)?;
-
-    component.updated(path, value).await
-}
-
-fn refuse_locked(locked: &[&str], path: &str) -> Result<()> {
-    let property = path.split('.').next().unwrap_or(path);
-    if locked.contains(&property) {
-        return Err(abort_with(403, format!("The property `{property}` is locked and can't be set by the browser.")));
+        for candidate in url::candidates(parameter, &current) {
+            let mut state = state.clone();
+            if set_path(&mut state, url.property, candidate).is_ok()
+                && let Ok(updated) = from_state::<C>(state)
+            {
+                *component = updated;
+                break;
+            }
+        }
     }
 
     Ok(())
+}
+
+/// The query string of the request being handled, parsed; empty outside a request.
+fn current_query() -> Map<String, Value> {
+    parse_query(&session::query())
+}
+
+/// Runs the method that listens for a browser event. The client sends `[event, params]`.
+async fn dispatch_to_listener(component: &mut dyn AnyComponent, params: &[Value], effects: &mut Effects) -> Result<Value> {
+    let [Value::String(event), arguments] = params else {
+        return Err(abort_with(404, "`__dispatch` takes an event name and its parameters."));
+    };
+    let arguments: Vec<Value> = match arguments {
+        Value::Array(list) => list.clone(),
+        Value::Object(named) => named.values().cloned().collect(),
+        Value::Null => Vec::new(),
+        _ => return Err(abort_with(404, "Event parameters are a list or named values.")),
+    };
+    let Some((_, method)) = component.listeners().iter().find(|(name, _)| name == event) else {
+        return Err(abort_with(404, format!("The component does not listen for `{event}`.")));
+    };
+
+    if *method == "$refresh" { Ok(Value::Null) } else { component.call(method, &arguments, effects).await }
+}
+
+impl Livewire {
+    /// Changes one property as the browser asked, with the hooks around it.
+    async fn apply_update(&self, component: &mut dyn AnyComponent, path: &str, value: &Value) -> Result<()> {
+        let depth = path.split('.').count();
+        if let Some(max) = self.config.max_nesting_depth
+            && depth > max
+        {
+            return Err(laravel::Error::new(422, PathTooDeep { depth, max }));
+        }
+        if let Some(property) = locked_property(component.locked(), path) {
+            return Err(self.refuse(419, CannotUpdateLockedProperty { property: property.to_owned() }));
+        }
+        component.updating(path, value).await?;
+
+        let state = component.state()?;
+        let attempt = |value: &Value| -> Result<Map<String, Value>> {
+            let mut state = state.clone();
+            // The client removes a list item or a key by setting it to this marker.
+            if value == "__rm__" && path.contains('.') {
+                props::remove_path(&mut state, path);
+            } else {
+                set_path(&mut state, path, value.clone())?;
+            }
+            Ok(state)
+        };
+
+        let outcome = match component.replace(attempt(value)?) {
+            // An emptied input sends an empty string; for a property that is not text, that
+            // means "no value".
+            Err(_) if value == "" => component.replace(attempt(&Value::Null)?),
+            outcome => outcome,
+        };
+        if let Err(error) = outcome {
+            // A value of the wrong type can only come from a tampered request; say why only
+            // in debug mode.
+            return Err(if self.debug { error } else { laravel::abort(419) });
+        }
+
+        component.updated(path, value).await
+    }
+}
+
+/// The locked entry that forbids setting `path`, if any. An entry forbids the property
+/// itself, anything inside it, and anything that contains it.
+fn locked_property<'a>(locked: &[&'a str], path: &str) -> Option<&'a str> {
+    locked.iter().copied().find(|entry| {
+        path == *entry
+            || path.strip_prefix(entry).is_some_and(|rest| rest.starts_with('.'))
+            || entry.strip_prefix(path).is_some_and(|rest| rest.starts_with('.'))
+    })
+}
+
+/// Whether a call is to a method the component marked as needing no re-render.
+fn is_renderless(component: &dyn AnyComponent, method: &str, params: &[Value]) -> bool {
+    let method = match (method, params.first()) {
+        // An event is as renderless as the method that listens for it.
+        ("__dispatch", Some(Value::String(event))) => {
+            component.listeners().iter().find(|(name, _)| name == event).map_or(method, |(_, listener)| listener)
+        }
+        _ => method,
+    };
+
+    component.renderless().contains(&method)
 }
 
 /// Whether an error is the one [`Effects::invalid`] returns: a validation failure the browser
@@ -342,7 +543,7 @@ fn errors_for_memo(errors: &Errors) -> Value {
 /// `mount` fails, or its HTML has no root element.
 pub async fn mount<C: Component>(component: C) -> Result<Html> {
     let livewire = resolve::<Livewire>().await?;
-    let (_, html) = livewire.mount(component).await?;
+    let (_, html, _) = livewire.mount(component, &current_query()).await?;
 
     Ok(Html::raw(html))
 }
@@ -362,28 +563,89 @@ pub fn scripts() -> Result<Html> {
     )))
 }
 
-#[derive(Debug, Deserialize)]
-struct UpdateRequest {
-    components: Vec<ComponentUpdate>,
-}
-
-#[derive(Debug, Deserialize)]
+/// One component's part of an update request, checked for shape.
 struct ComponentUpdate {
     snapshot: String,
-    #[serde(default)]
     updates: Map<String, Value>,
-    #[serde(default)]
     calls: Vec<Call>,
 }
 
-/// `POST /livewire/update`: the endpoint Livewire's client sends every interaction to.
-pub async fn update(livewire: laravel::container::Inject<Livewire>, Json(request): Json<Value>) -> Result<Json<Value>> {
-    let request: UpdateRequest = serde_json::from_value(request)
-        .map_err(|error| abort_with(422, format!("The Livewire request is malformed: {error}")))?;
+/// Reads an update request's components. Anything but the exact shape the client sends is
+/// `None`: a snapshot string, an updates map and a list of calls for each component, every
+/// call with a method name and a list of parameters, and a snapshot that at least looks like
+/// one.
+fn components_of(payload: &Value) -> Option<Vec<ComponentUpdate>> {
+    let components = payload.get("components")?.as_array().filter(|components| !components.is_empty())?;
 
-    let mut components = Vec::with_capacity(request.components.len());
-    for component in &request.components {
-        let updated = livewire.update(&component.snapshot, &component.updates, &component.calls).await?;
+    components
+        .iter()
+        .map(|component| {
+            let snapshot = component.get("snapshot")?.as_str()?.to_owned();
+            let updates = component.get("updates")?.as_object()?.clone();
+            let calls = component
+                .get("calls")?
+                .as_array()?
+                .iter()
+                .map(|call| {
+                    call.get("method")?.as_str()?;
+                    call.get("params")?.as_array()?;
+                    serde_json::from_value(call.clone()).ok()
+                })
+                .collect::<Option<Vec<Call>>>()?;
+
+            let parsed: Value = serde_json::from_str(&snapshot).ok()?;
+            parsed.get("data")?.as_object()?;
+            parsed.get("checksum")?.as_str()?;
+            parsed.get("memo")?.get("id")?.as_str()?;
+            parsed.get("memo")?.get("name")?.as_str()?;
+
+            Some(ComponentUpdate { snapshot, updates, calls })
+        })
+        .collect()
+}
+
+/// `POST /livewire/update`: the endpoint Livewire's client sends every interaction to.
+///
+/// The body is read as the client sent it, so the framework's trimming of form input does not
+/// touch what the user typed.
+pub async fn update(livewire: laravel::container::Inject<Livewire>, request: laravel::http::Request) -> Result<Json<Value>> {
+    // Only Livewire's own client is answered; to anything else the endpoint does not exist.
+    let json = request.header("content-type").is_some_and(|content_type| content_type.starts_with("application/json"));
+    if request.header("x-livewire").is_none() || !json {
+        return Err(laravel::abort(404));
+    }
+
+    let window = std::time::Duration::from_secs(livewire.config.checksum_failure_decay_seconds);
+    let address = request.ip();
+    if livewire.checksum_failures.count(address, window) >= livewire.config.max_checksum_failures as usize {
+        return Err(laravel::Error::new(429, TooManyInvalidRequests {}));
+    }
+
+    let body = request.content().map(|body| body.to_vec()).unwrap_or_default();
+    if let Some(max) = livewire.config.max_payload_size
+        && body.len() > max
+    {
+        return Err(laravel::Error::new(413, PayloadTooLarge { size: body.len(), max }));
+    }
+    let payload: Value = serde_json::from_slice(&body).map_err(|_| laravel::abort(404))?;
+    let requested = components_of(&payload).ok_or_else(|| laravel::abort(404))?;
+    if let Some(max) = livewire.config.max_components
+        && requested.len() > max
+    {
+        return Err(laravel::Error::new(422, TooManyComponents { count: requested.len(), max }));
+    }
+
+    let mut components = Vec::with_capacity(requested.len());
+    for component in &requested {
+        let updated = match livewire.update(&component.snapshot, &component.updates, &component.calls).await {
+            Ok(updated) => updated,
+            Err(error) => {
+                if error.is::<CorruptComponentPayload>() {
+                    livewire.checksum_failures.record(address);
+                }
+                return Err(error);
+            }
+        };
         components.push(json!({
             "snapshot": updated.encoded,
             "effects": updated.effects,

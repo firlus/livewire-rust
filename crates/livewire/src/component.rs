@@ -11,6 +11,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use crate::effects::Effects;
+
 /// A server-driven component. Its serialised fields are the state the browser holds between
 /// requests; `render` turns that state into HTML with a single root element.
 ///
@@ -42,6 +44,18 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     ///
     /// The server can still change them, and they are still part of the signed snapshot.
     const LOCKED: &'static [&'static str] = &[];
+
+    /// The browser events the component listens for, each with the name of the method that
+    /// handles it. PHP: `#[On('event')]`. `#[livewire::component]` fills this in from
+    /// `#[on("event")]` attributes on methods.
+    const LISTENERS: &'static [(&'static str, &'static str)] = &[];
+
+    /// Methods after which the component need not render again. PHP: `#[Renderless]`.
+    /// `#[livewire::component]` fills this in from `#[renderless]` attributes on methods.
+    const RENDERLESS: &'static [&'static str] = &[];
+
+    /// Properties tracked in the page's query string. PHP: `#[Url]`.
+    const URL: &'static [crate::url::Url] = &[];
 
     /// Runs at the start of every request for the component, before `mount` and before updates
     /// are applied. Fail here to refuse the request, for example when nobody is signed in.
@@ -86,6 +100,13 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
         async { Ok(()) }
     }
 
+    /// Runs when a method called by the browser fails. Return `true` to treat the failure as
+    /// handled: the request then goes on as if the method had returned nothing.
+    fn exception(&mut self, error: &laravel::Error) -> impl Future<Output = bool> + Send {
+        let _ = error;
+        async { false }
+    }
+
     /// Runs at the end of every request, just before the component's state is written to its
     /// snapshot.
     fn dehydrate(&mut self) -> impl Future<Output = Result<()>> + Send {
@@ -113,7 +134,7 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
 
 /// The error for a method a component does not expose to the browser.
 pub fn unknown_method(component: &str, method: &str) -> laravel::Error {
-    abort_with(404, format!("Livewire component `{component}` has no callable method `{method}`."))
+    laravel::Error::new(404, crate::guard::MethodNotFound { component: component.to_owned(), method: method.to_owned() })
 }
 
 /// Validation messages by property path, such as `data.title`.
@@ -138,70 +159,6 @@ impl Context<'_> {
     }
 }
 
-/// What a method call can change besides the component's own properties.
-///
-/// The error bag travels with the component between requests, as in Livewire: errors stay until
-/// a method clears or replaces them.
-#[derive(Debug, Default)]
-pub struct Effects {
-    pub(crate) id: String,
-    pub(crate) errors: Errors,
-    pub(crate) dispatches: Vec<Value>,
-    pub(crate) extra: Map<String, Value>,
-    pub(crate) skip_render: bool,
-}
-
-impl Effects {
-    /// The component's id on the page.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// Sends a browser event with the response. PHP: `$this->dispatch('name', key: value)`.
-    pub fn dispatch(&mut self, name: &str, params: Value) {
-        self.dispatches.push(serde_json::json!({ "name": name, "params": params }));
-    }
-
-    /// Sends the browser to another URL after this request. PHP: `$this->redirect($url)`.
-    pub fn redirect(&mut self, url: impl Into<String>) {
-        self.extra.insert("redirect".to_owned(), Value::String(url.into()));
-    }
-
-    /// Answers without the component's HTML, so the browser keeps what it has. Use it when the
-    /// response updates the page another way, such as through a custom effect.
-    pub fn skip_render(&mut self) {
-        self.skip_render = true;
-    }
-
-    /// Adds an effect of your own to the response, for JavaScript that hooks into Livewire's
-    /// commits. Setting the same name again replaces the value.
-    pub fn set(&mut self, name: &str, value: Value) {
-        self.extra.insert(name.to_owned(), value);
-    }
-
-    pub fn errors(&self) -> &Errors {
-        &self.errors
-    }
-
-    /// Removes the errors of the given property paths, or all of them when given none.
-    pub fn clear_errors<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
-        let mut paths = paths.into_iter().peekable();
-        if paths.peek().is_none() {
-            self.errors.clear();
-        }
-        for path in paths {
-            self.errors.remove(path);
-        }
-    }
-
-    /// Records validation errors and returns the error to end the method with. The request
-    /// still succeeds: the component re-renders with the errors, and later calls are skipped.
-    pub fn invalid(&mut self, errors: Errors) -> laravel::Error {
-        self.errors.extend(errors);
-        laravel::Error::new(422, ValidationFailed)
-    }
-}
-
 /// Marks an error as a validation failure the client should see as errors, not as a failed request.
 #[derive(Debug)]
 pub(crate) struct ValidationFailed;
@@ -220,6 +177,9 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub(crate) trait AnyComponent: Send + Sync {
     fn state(&self) -> Result<Map<String, Value>>;
     fn locked(&self) -> &'static [&'static str];
+    fn listeners(&self) -> &'static [(&'static str, &'static str)];
+    fn renderless(&self) -> &'static [&'static str];
+    fn exception<'a>(&'a mut self, error: &'a laravel::Error) -> BoxFuture<'a, bool>;
     fn boot(&mut self) -> BoxFuture<'_, Result<()>>;
     fn hydrate(&mut self) -> BoxFuture<'_, Result<()>>;
     fn booted(&mut self) -> BoxFuture<'_, Result<()>>;
@@ -243,6 +203,18 @@ pub(crate) trait AnyComponent: Send + Sync {
 impl<C: Component> AnyComponent for C {
     fn locked(&self) -> &'static [&'static str] {
         C::LOCKED
+    }
+
+    fn listeners(&self) -> &'static [(&'static str, &'static str)] {
+        C::LISTENERS
+    }
+
+    fn renderless(&self) -> &'static [&'static str] {
+        C::RENDERLESS
+    }
+
+    fn exception<'a>(&'a mut self, error: &'a laravel::Error) -> BoxFuture<'a, bool> {
+        Box::pin(Component::exception(self, error))
     }
 
     fn boot(&mut self) -> BoxFuture<'_, Result<()>> {
@@ -320,20 +292,24 @@ pub(crate) fn set_path(state: &mut Map<String, Value>, path: &str, value: Value)
 
     let mut target = state.get_mut(first).ok_or_else(invalid)?;
     for segment in segments {
-        target = match target {
-            Value::Array(items) => {
-                let index: usize = segment.parse().map_err(|_| invalid())?;
-                if index >= items.len() {
-                    items.resize(index + 1, Value::Null);
-                }
-                &mut items[index]
+        let index = segment.parse::<usize>().ok().filter(|_| target.is_array());
+        target = if let Some(index) = index {
+            let Value::Array(items) = target else { unreachable!() };
+            if index >= items.len() {
+                items.resize(index + 1, Value::Null);
             }
-            Value::Object(fields) => fields.entry(segment).or_insert(Value::Null),
-            other => {
-                *other = Value::Object(Map::new());
-                let Value::Object(fields) = other else { unreachable!() };
-                fields.entry(segment).or_insert(Value::Null)
+            &mut items[index]
+        } else {
+            if target.is_array() {
+                // A text key on a list turns it into a map keyed by position, as a PHP array
+                // would be.
+                let Value::Array(items) = std::mem::take(target) else { unreachable!() };
+                *target = Value::Object(items.into_iter().enumerate().map(|(index, item)| (index.to_string(), item)).collect());
+            } else if !target.is_object() {
+                *target = Value::Object(Map::new());
             }
+            let Value::Object(fields) = target else { unreachable!() };
+            fields.entry(segment).or_insert(Value::Null)
         };
     }
     *target = value;
@@ -374,6 +350,8 @@ mod tests {
 
         assert!(set_path(&mut state, "admin", json!(true)).is_err());
         assert!(set_path(&mut state, "", json!(true)).is_err());
-        assert!(set_path(&mut state, "data.items.x", json!(true)).is_err());
+        // A text key turns a list into a map keyed by position.
+        set_path(&mut state, "data.items.x", json!(true)).unwrap();
+        assert_eq!(state["data"]["items"], json!({ "0": { "title": "a" }, "x": true }));
     }
 }

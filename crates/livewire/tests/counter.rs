@@ -1,9 +1,9 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::view::Html;
 use laravel::testing::prelude::*;
-use livewire::{Component, Context, Effects, Errors, LivewireServiceProvider};
+use livewire::{Component, Context, Effects, Errors, LivewireServiceProvider, Url};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Counter {
@@ -139,7 +139,7 @@ async fn the_page_boots_the_client_and_the_endpoint_answers_it(app: Application)
 
     let snapshot = snapshot_in(&page.text());
     let response = app
-        .post("/livewire/update")
+        .post("/livewire/update").header("X-Livewire", "true")
         .json(json!({
             "components": [{
                 "snapshot": snapshot,
@@ -160,7 +160,7 @@ async fn a_tampered_snapshot_is_refused(app: Application) {
     let page = app.get("/counter").await;
     let snapshot = snapshot_in(&page.text()).replace("\"count\":0", "\"count\":100");
 
-    app.post("/livewire/update")
+    app.post("/livewire/update").header("X-Livewire", "true")
         .json(json!({ "components": [{ "snapshot": snapshot, "updates": {}, "calls": [] }] }))
         .await
         .assert_status(419);
@@ -228,10 +228,122 @@ async fn methods_reach_the_session_and_can_redirect(app: Application) {
     let page = app.get("/counter").await;
     let update = json!({ "components": [{ "snapshot": snapshot_in(&page.text()), "updates": {}, "calls": [{ "method": "visit", "params": [] }] }] });
 
-    let first = app.post("/livewire/update").with_cookies_from(&page).json(update.clone()).await;
+    let first = app.post("/livewire/update").header("X-Livewire", "true").with_cookies_from(&page).json(update.clone()).await;
     first.assert_ok().assert_json_path("components.0.effects.redirect", "/visits/1").assert_session_has("visits", 1);
 
     // The same browser session counts on; the snapshot is unchanged because nothing in it changed.
-    let second = app.post("/livewire/update").with_cookies_from(&first).json(update).await;
+    let second = app.post("/livewire/update").header("X-Livewire", "true").with_cookies_from(&first).json(update).await;
     second.assert_ok().assert_json_path("components.0.effects.redirect", "/visits/2");
+}
+
+/// A component written with the macro, to check listeners and effects from hooks.
+#[derive(Default, Serialize, Deserialize)]
+struct Inbox {
+    messages: Vec<String>,
+    greeted: bool,
+}
+
+#[livewire::component(name = "inbox")]
+impl Inbox {
+    fn mount(&mut self, effects: &mut Effects) {
+        effects.dispatch("inbox-ready", json!({}));
+    }
+
+    #[on("message-sent")]
+    #[on("message-forwarded")]
+    pub fn receive(&mut self, text: String, effects: &mut Effects) {
+        self.messages.push(text);
+        effects.dispatch_self("received", json!({ "count": self.messages.len() }));
+    }
+
+    #[on("greet")]
+    fn greet(&mut self) {
+        self.greeted = true;
+    }
+
+    pub fn leave(&mut self, effects: &mut Effects) {
+        effects.redirect_navigate("/bye");
+    }
+
+    fn render(&self) -> Html {
+        Html::raw(format!("<div>{} messages</div>", self.messages.len()))
+    }
+}
+
+#[laravel::test(app = create)]
+async fn components_listen_for_events_and_hooks_can_dispatch(_app: Application) -> laravel::Result<()> {
+    let inbox = livewire::testing::test(Inbox::default()).await?.assert_dispatched("inbox-ready");
+    assert_eq!(inbox.effects()["listeners"], json!(["message-sent", "message-forwarded", "greet"]));
+    assert!(inbox.html().contains("wire:effects=\"{&quot;listeners&quot;"));
+
+    // The client turns an event into a `__dispatch` call, with a list or named parameters.
+    let inbox = inbox
+        .call("__dispatch", [json!("message-sent"), json!(["Hello"])])
+        .await?
+        .assert_set("messages", ["Hello"])
+        .call("__dispatch", [json!("message-forwarded"), json!({ "text": "Again" })])
+        .await?
+        .assert_set("messages", ["Hello", "Again"]);
+    assert_eq!(inbox.effects()["dispatches"], json!([{ "name": "received", "params": { "count": 2 }, "self": true }]));
+
+    // A listener need not be public, and an event nobody listens for is refused.
+    let inbox = inbox.call("__dispatch", [json!("greet"), json!([])]).await?.assert_set("greeted", true);
+    assert!(inbox.call("__dispatch", [json!("unknown"), json!([])]).await.is_err());
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_redirect_skips_rendering_and_can_use_navigate(_app: Application) -> laravel::Result<()> {
+    let inbox = livewire::testing::test(Inbox::default()).await?.call("leave", []).await?;
+
+    assert_eq!(inbox.effects()["redirect"], "/bye");
+    assert_eq!(inbox.effects()["redirectUsingNavigate"], true);
+    assert!(inbox.effects().get("html").is_none());
+
+    Ok(())
+}
+
+/// A component with properties tracked in the query string.
+#[derive(Serialize, Deserialize)]
+struct Search {
+    search: String,
+    page: u32,
+    filters: Map<String, Value>,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        let Value::Object(filters) = json!({ "status": "all", "sort": "name" }) else { unreachable!() };
+        Self { search: String::new(), page: 1, filters }
+    }
+}
+
+#[livewire::component(name = "search", url = [Url::new("search").alias("q"), Url::new("page").history().keep(), Url::new("filters")])]
+impl Search {
+    fn render(&self) -> Html {
+        Html::raw(format!("<div>{} / {}</div>", livewire::escape(&self.search), self.page))
+    }
+}
+
+#[laravel::test(app = create)]
+async fn url_properties_are_read_from_the_query_string_and_announced(_app: Application) -> laravel::Result<()> {
+    let search = livewire::testing::test_with_query(Search::default(), "q=rust&page=3&filters[status]=open").await?;
+
+    let search = search.assert_set("search", "rust").assert_set("page", 3);
+    // Only part of the map was in the URL, so the rest keeps its default.
+    assert_eq!(search.get("filters"), Some(json!({ "status": "open", "sort": "name" })));
+    assert_eq!(
+        search.effects()["url"],
+        json!({
+            "search": { "as": "q", "use": "replace", "alwaysShow": false, "except": null },
+            "page": { "as": null, "use": "push", "alwaysShow": true, "except": null },
+            "filters": { "as": null, "use": "replace", "alwaysShow": false, "except": null },
+        })
+    );
+
+    // A value the property can't hold is ignored, and a numeric string stays a string where the property is one.
+    livewire::testing::test_with_query(Search::default(), "page=many&q=42").await?.assert_set("page", 1).assert_set("search", "42");
+
+    Ok(())
 }

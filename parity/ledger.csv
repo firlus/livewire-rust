@@ -28,7 +28,7 @@ php,UnitTest,src/Compiler/UnitTest.php,test_wont_parse_nested_script,skipped,com
 php,UnitTest,src/Compiler/UnitTest.php,test_wont_parse_nested_script_when_no_root_level_script_exists,skipped,compiles single-file Blade components,
 php,UnitTest,src/Compiler/UnitTest.php,test_wont_parse_scripts_inside_assets_or_script_directives,skipped,compiles single-file Blade components,
 m2,ComponentCanBeFilledUnitTest,src/Concerns/Tests/ComponentCanBeFilledUnitTest.php,test_can_fill_from_an_array,pending,,
-m2,ComponentCanBeFilledUnitTest,src/Concerns/Tests/ComponentCanBeFilledUnitTest.php,test_can_fill_from_an_eloquent_model,pending,,
+m2,ComponentCanBeFilledUnitTest,src/Concerns/Tests/ComponentCanBeFilledUnitTest.php,test_can_fill_from_an_eloquent_model,skipped,Fills from an Eloquent model's `$appends` accessors (`getPublicPropertyAttribute`); Eloquent models do not exist here,
 m2,ComponentCanBeFilledUnitTest,src/Concerns/Tests/ComponentCanBeFilledUnitTest.php,test_can_fill_from_an_object,pending,,
 m2,ComponentCanBeFilledUnitTest,src/Concerns/Tests/ComponentCanBeFilledUnitTest.php,test_can_fill_using_dot_notation,pending,,
 m2,ComponentCanReturnPublicPropertiesUnitTest,src/Concerns/Tests/ComponentCanReturnPublicPropertiesUnitTest.php,test_a_livewire_component_can_return_an_associative_array_of_public_properties,pending,,
@@ -42,7 +42,7 @@ m2,ResetPropertiesUnitTest,src/Concerns/Tests/ResetPropertiesUnitTest.php,test_c
 m2,ResetPropertiesUnitTest,src/Concerns/Tests/ResetPropertiesUnitTest.php,test_can_reset_nested_array_property_with_null_default,pending,,
 m2,ResetPropertiesUnitTest,src/Concerns/Tests/ResetPropertiesUnitTest.php,test_can_reset_null_properties,pending,,
 m2,ResetPropertiesUnitTest,src/Concerns/Tests/ResetPropertiesUnitTest.php,test_can_reset_properties,pending,,
-m2,ResetPropertiesUnitTest,src/Concerns/Tests/ResetPropertiesUnitTest.php,test_can_reset_unset_properties,pending,,
+m2,ResetPropertiesUnitTest,src/Concerns/Tests/ResetPropertiesUnitTest.php,test_can_reset_unset_properties,skipped,"Asserts `isset()` is false on a typed property without a default (`public int $notSet;`) after reset: PHP's uninitialised-property state, distinct from null, cannot exist in a serde struct (the null case is `test_can_reset_null_properties`)",
 php,PropertyTypeUnitTest,src/Drawer/PropertyTypeUnitTest.php,test_it_matches_class_and_interface_property_types,skipped,PHP reflection and Laravel route binding,
 php,PropertyTypeUnitTest,src/Drawer/PropertyTypeUnitTest.php,test_it_matches_nullable_and_union_property_types,skipped,PHP reflection and Laravel route binding,
 php,PropertyTypeUnitTest,src/Drawer/PropertyTypeUnitTest.php,test_it_matches_values_against_named_property_types,skipped,PHP reflection and Laravel route binding,
@@ -592,10 +592,10 @@ m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_up
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_nested_properties_with_nested_update_hook,ported,,crates/livewire/tests/upstream_lifecycle_hooks.rs::update_nested_properties_with_nested_update_hook
 m2,SupportLifecycleHooks,src/Features/SupportLifecycleHooks/UnitTest.php,test_update_property,ported,,crates/livewire/tests/upstream_lifecycle_hooks.rs::update_property
 later,SupportLocales,src/Features/SupportLocales/UnitTest.php,test_a_livewire_component_can_persist_its_locale,pending,,
-m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_can_update_locked_property_with_similar_name,pending,,
-m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_cant_deeply_update_locked_property,pending,,
-m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_cant_update_locked_property,pending,,
-m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_cant_update_uninitialized_typed_locked_property_with_an_array,pending,,
+m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_can_update_locked_property_with_similar_name,ported,,crates/livewire/tests/upstream_locked_properties.rs::can_update_locked_property_with_similar_name
+m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_cant_deeply_update_locked_property,ported,,crates/livewire/tests/upstream_locked_properties.rs::cant_deeply_update_locked_property
+m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_cant_update_locked_property,ported,,crates/livewire/tests/upstream_locked_properties.rs::cant_update_locked_property
+m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_cant_update_uninitialized_typed_locked_property_with_an_array,adapted,An uninitialised `\stdClass` typed property has no counterpart; the locked property is a `Value` starting as null; asserts the `set` with a map fails and the error names `group`,crates/livewire/tests/upstream_locked_properties.rs::cant_update_uninitialized_typed_locked_property_with_an_array
 m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_it_can_updates_form_with_locked_properties,pending,,
 m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_locked_property_exception_is_not_reported_when_debug_is_disabled,pending,,
 m2,SupportLockedProperties,src/Features/SupportLockedProperties/UnitTest.php,test_locked_property_exception_is_reported_when_debug_is_enabled,pending,,
@@ -825,12 +825,12 @@ later,SupportStdClasses,src/Features/SupportStdClasses/UnitTest.php,test_can_use
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php,test_can_assert_no_redirect,pending,,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php,test_can_assert_no_redirect_on_plain_component,pending,,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php,test_can_assert_no_redirect_will_fail_if_redirected,pending,,
-m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php,test_can_assert_basic_property_value,pending,,
+m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php,test_can_assert_basic_property_value,ported,,crates/livewire/tests/upstream_testing_can_assert_properties.rs::can_assert_basic_property_value
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php,test_can_assert_computed_property_value,pending,,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php,test_swallows_property_not_found_exceptions,pending,,
-m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php,test_throws_non_property_not_found_exceptions,pending,,
-m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectToRouteUnitTest.php,test_can_assert_a_redirect_to_a_route,pending,,
-m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectToRouteUnitTest.php,test_can_detect_failed_redirect,pending,,
+m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php,test_throws_non_property_not_found_exceptions,skipped,Upstream skips it itself (`markTestSkipped`) before any assertion,
+m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectToRouteUnitTest.php,test_can_assert_a_redirect_to_a_route,skipped,"Laravel route names (`->name('foo')`, `route('foo')`); Laravel Rust routes have no string names, URLs come from `route!(handler)`",
+m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectToRouteUnitTest.php,test_can_detect_failed_redirect,skipped,Laravel route names; `assertRedirectToRoute('foo')` has no counterpart,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php,test_can_assert_a_redirect_with_a_uri,pending,,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php,test_can_assert_a_redirect_without_a_uri,pending,,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php,test_can_detect_failed_redirect,pending,,
@@ -841,64 +841,64 @@ m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertSta
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php,test_can_assert_a_status_code_when_an_exception_is_encountered,pending,,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php,test_can_assert_not_found_when_an_action_cannot_find_a_model,pending,,
 m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php,test_can_assert_status_and_continue_making_livewire_assertions,pending,,
-m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php,test_missing_model_exceptions_are_rethrown_when_exception_handling_is_disabled,pending,,
-m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertViewIsUnitTest.php,test_can_assert_view_is,pending,,
+m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php,test_missing_model_exceptions_are_rethrown_when_exception_handling_is_disabled,skipped,PHPUnit's `withoutExceptionHandling()` toggle has no counterpart; a failed step always returns its error,
+m2,SupportTesting,src/Features/SupportTesting/Tests/TestableLivewireCanAssertViewIsUnitTest.php,test_can_assert_view_is,skipped,"Blade view name; `render` returns `Html`, which carries no view name",
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_count,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dispatched,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dispatched_to,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_html,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see,ported,,crates/livewire/tests/upstream_testing.rs::assert_dont_see
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_html,ported,,crates/livewire/tests/upstream_testing.rs::assert_dont_see_html
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_livewire_fails_when_the_component_is_present,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_livewire_fails_when_the_component_is_present_using_class_name,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_multiple,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_unescaped,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_has_error_with_manually_added_error,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_multiple,adapted,`assert_dont_see` takes one string; one chained call per value instead of an array,crates/livewire/tests/upstream_testing.rs::assert_dont_see_multiple
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_dont_see_unescaped,adapted,"No escape flag on `assert_dont_see`; uses `assert_dont_see_html(""<span>"")`",crates/livewire/tests/upstream_testing.rs::assert_dont_see_unescaped
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_has_error_with_manually_added_error,ported,,crates/livewire/tests/upstream_testing.rs::assert_has_error_with_manually_added_error
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_has_error_with_real_time_validation,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_has_error_with_submit_validation,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_has_errors,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_has_errors_with_validation_class,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_not_dispatched,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_not_set,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_not_set_strict,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_not_set,adapted,"Comparisons are always strict; the final failing loose `assertNotSet('name', null)` (0 == null) is asserted as `assert_not_set(""name"", 0)` panicking",crates/livewire/tests/upstream_testing.rs::assert_not_set
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_not_set_strict,ported,,crates/livewire/tests/upstream_testing.rs::assert_not_set_strict
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_response_of_calling_method,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see,ported,,crates/livewire/tests/upstream_testing.rs::assert_see
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_doesnt_include_wire_id_and_wire_data_attribute,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_html,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_html,ported,,crates/livewire/tests/upstream_testing.rs::assert_see_html
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_livewire_fails_when_the_component_is_not_present,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_livewire_fails_when_the_component_is_not_present_using_class_name,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_multiple,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_unescaped,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_multiple,adapted,`assert_see` takes one string; one chained call per value instead of an array,crates/livewire/tests/upstream_testing.rs::assert_see_multiple
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_see_unescaped,adapted,"No escape flag on `assert_see`; uses `assert_see_html(""<p style"")` and also checks the escaped `assert_see` fails",crates/livewire/tests/upstream_testing.rs::assert_see_unescaped
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_set,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_set_strict,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_set_strict,ported,,crates/livewire/tests/upstream_testing.rs::assert_set_strict
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_snapshot_not_set_strict,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_assert_snapshot_set_strict,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_dont_see_livewire_on_standard_blade_view,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_dont_see_livewire_on_standard_blade_view_using_class_name,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_dont_see_livewire_on_test_view,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_dont_see_livewire_on_test_view,skipped,Laravel's `TestView` has no counterpart in Laravel Rust,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_see_livewire_on_standard_blade_view,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_see_livewire_on_standard_blade_view_using_class_name,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_see_livewire_on_test_view,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_see_livewire_on_test_view_refering_by_subfolder_without_dot_index,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_see_livewire_on_test_view,skipped,Laravel's `TestView` (a Blade view rendered outside a request) has no counterpart in Laravel Rust,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_assert_see_livewire_on_test_view_refering_by_subfolder_without_dot_index,skipped,Laravel's `TestView` plus PHP class discovery of `bar.index` as `bar`,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_set_cookies_and_use_it_for_testing_subsequent_request,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_set_cookies_for_use_with_testing,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_set_headers_for_use_with_testing,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_test_component_using_magic_render,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_cant_test_non_livewire_components,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_compiler_cache_directory_is_synced_during_parallel_test_set_up,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_exception_handling_and_middleware_are_restored_after_component_exceptions,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_can_test_component_using_magic_render,skipped,Blade view found by file convention for a class without `render()`; here `render` is a required method returning `Html`,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_cant_test_non_livewire_components,skipped,PHP run-time class check; `test<C: Component>` rejects a non-component at compile time,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_compiler_cache_directory_is_synced_during_parallel_test_set_up,skipped,Blade/Livewire compiler cache directory and Laravel `ParallelTesting`; there is no view compiler cache here,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_exception_handling_and_middleware_are_restored_after_component_exceptions,skipped,Asserts that the container's `ExceptionHandler` and `shouldSkipMiddleware` are restored; the harness never swaps a handler or goes through middleware,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_it_ignores_rules_with_params,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_livewire_route_works_with_user_route_with_the_same_signature,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_method_accepts_arguments_to_pass_to_mount,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_livewire_route_works_with_user_route_with_the_same_signature,adapted,"The harness mounts without a route, so nothing can shadow it; the test registers a failing `/{param1}/{param2}` route, checks it answers 500, then mounts and refreshes successfully",crates/livewire/tests/upstream_testing.rs::livewire_route_works_with_user_route_with_the_same_signature
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_method_accepts_arguments_to_pass_to_mount,adapted,`mount` takes no parameters; the caller builds the component with `name` set,crates/livewire/tests/upstream_testing.rs::method_accepts_arguments_to_pass_to_mount
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_render_assertions_follow_the_latest_request,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_render_not_skipped_assertion_does_not_pass_for_a_failed_request,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_render_not_skipped_assertion_fails_when_rendering_was_skipped,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_render_skipped_assertion_does_not_pass_for_a_failed_request,pending,,
 m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_render_skipped_assertion_fails_when_rendering_was_not_skipped,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_set_for_backed_enums,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_set_multiple_with_array,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_testing_does_not_create_dynamic_properties_on_test_response,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_type_errors_thrown_from_component_actions_are_rethrown,pending,,
-m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_type_errors_thrown_while_binding_component_action_parameters_are_rethrown,pending,,
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_set_for_backed_enums,ported,,crates/livewire/tests/upstream_testing.rs::set_for_backed_enums
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_set_multiple_with_array,ported,,crates/livewire/tests/upstream_testing.rs::set_multiple_with_array
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_testing_does_not_create_dynamic_properties_on_test_response,adapted,"PHP's dynamic-property deprecation has no counterpart; only the steps (see foo, set bar, see bar) are asserted",crates/livewire/tests/upstream_testing.rs::testing_does_not_create_dynamic_properties_on_test_response
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_type_errors_thrown_from_component_actions_are_rethrown,adapted,No PHP `TypeError`; the action returns a `laravel::Error` with the same message and `call` returns it as `Err`,crates/livewire/tests/upstream_testing.rs::type_errors_thrown_from_component_actions_are_rethrown
+m2,SupportTesting,src/Features/SupportTesting/UnitTest.php,test_type_errors_thrown_while_binding_component_action_parameters_are_rethrown,adapted,"No PHP `TypeError`; a string passed for a `Vec<Value>` argument makes `call` return `Err` naming `saveItems` and ""expected a sequence""",crates/livewire/tests/upstream_testing.rs::type_errors_thrown_while_binding_component_action_parameters_are_rethrown
 m2,SupportValidation,src/Features/SupportValidation/UnitTest.php,test_a_computed_property_is_able_to_validate,pending,,
 m2,SupportValidation,src/Features/SupportValidation/UnitTest.php,test_a_set_of_items_will_validate_individually,pending,,
 m2,SupportValidation,src/Features/SupportValidation/UnitTest.php,test_adding_validation_error_inside_mount_method,pending,,
@@ -1104,75 +1104,75 @@ later,HandleComponents,src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest
 later,HandleComponents,src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php,test_rate_limit_is_only_checked_once_per_request,pending,,
 later,HandleComponents,src/Mechanisms/HandleComponents/ChecksumRateLimitUnitTest.php,test_valid_checksum_does_not_record_failure,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_allows_exactly_max_depth,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_allows_property_paths_within_max_depth,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_allows_property_paths_within_max_depth,ported,,crates/livewire/tests/upstream_nesting_depth.rs::allows_property_paths_within_max_depth
 m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_deep_nesting_attack_is_blocked_quickly,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_depth_limit_can_be_customized,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_depth_limit_can_be_disabled,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_rejects_one_over_max_depth,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_rejects_property_paths_exceeding_max_depth,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/NestingDepthUnitTest.php,test_single_level_property_always_works,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_can_add_classes_to_denylist,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_get_denied_classes_returns_list,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_broadcast_event_class,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_console_command_classes,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_flysystem_sharded_prefix_url_generator_class,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_guzzle_fn_stream_class,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_laravel_prompts_terminal_class,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_mailable_class,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_process_class,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_queue_job_class,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_subclasses_of_denied_classes,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_validates_safe_classes,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_can_add_classes_to_denylist,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_get_denied_classes_returns_list,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_broadcast_event_class,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_console_command_classes,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_flysystem_sharded_prefix_url_generator_class,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_guzzle_fn_stream_class,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_laravel_prompts_terminal_class,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_mailable_class,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_process_class,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_queue_job_class,skipped,PHP class instantiation from payloads (deny list of PHP classes),
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_rejects_subclasses_of_denied_classes,skipped,"PHP class instantiation from payloads (deny list of PHP classes, PHP subclassing)",
+m2,HandleComponents,src/Mechanisms/HandleComponents/SecurityPolicyUnitTest.php,test_validates_safe_classes,skipped,PHP class instantiation from payloads: SecurityPolicy is a deny list of PHP class names for synthesizers; nothing here instantiates a type named by a snapshot,
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/CarbonSynthUnitTest.php,test_public_carbon_immutable_properties_can_be_cast,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/CarbonSynthUnitTest.php,test_public_carbon_properties_can_be_cast,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/CarbonSynthUnitTest.php,test_public_carbon_properties_can_be_cast,ported,,crates/livewire/tests/upstream_synth_carbon_synth.rs::public_carbon_properties_can_be_cast
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/CarbonSynthUnitTest.php,test_public_datetime_immutable_properties_can_be_cast,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/CarbonSynthUnitTest.php,test_public_datetime_properties_can_be_cast,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/CarbonSynthUnitTest.php,test_public_nullable_carbon_properties_can_be_cast,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/DataBindingUnitTest.php,test_can_remove_an_array_from_an_array,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/DataBindingUnitTest.php,test_update_component_data,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/DataBindingUnitTest.php,test_update_component_data,ported,,crates/livewire/tests/upstream_synth_data_binding.rs::update_component_data
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/DataBindingUnitTest.php,test_update_nested_component_data_inside_array,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_an_array_of_enums,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_an_enum_can_be_validated,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_an_array_of_enums,ported,,crates/livewire/tests/upstream_synth_enum.rs::an_array_of_enums
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_an_enum_can_be_validated,adapted,No `$this->validate()` with `rules()` here: `save` checks `required` by hand and fails through `Effects::invalid`; `Rule::enum` is already enforced by the field type `Option<ValidatedEnum>`. Same flow and same assertions on errors,crates/livewire/tests/upstream_synth_enum.rs::an_enum_can_be_validated
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_nullable_public_property_can_be_cast,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_nullable_public_property_can_be_updated_to_null_while_already_null,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_public_properties_can_be_cast,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_can_hydrate_float_or_string,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_float_value_hydrated_returns_float,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_nullable_public_property_can_be_updated_to_null_while_already_null,ported,,crates/livewire/tests/upstream_synth_enum.rs::nullable_public_property_can_be_updated_to_null_while_already_null
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php,test_public_properties_can_be_cast,adapted,"PHP's `get_class($this->enum)` becomes `std::any::type_name_of_val`, so `typeOf` is asserted against Rust's type name for TestingEnum; the enum value assertion is the same",crates/livewire/tests/upstream_synth_enum.rs::public_properties_can_be_cast
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_can_hydrate_float_or_string,adapted,"`float|string` is an untagged enum inside an `Option` (upstream ends on null). Kept: 3 gives 3.0, 3.00, 3.14, 'foo', null. Dropped: the numeric strings '3', '3.00', '3.14' becoming floats, which is PHP type juggling",crates/livewire/tests/upstream_synth_float_synth.rs::can_hydrate_float_or_string
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_float_value_hydrated_returns_float,ported,,crates/livewire/tests/upstream_synth_float_synth.rs::float_value_hydrated_returns_float
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_hydrated_component_with_empty_string_returns_null,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_hydrated_component_with_null_value_returns_null,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_hydrated_component_with_null_value_returns_null,ported,,crates/livewire/tests/upstream_synth_float_synth.rs::hydrated_component_with_null_value_returns_null
 m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_hydrated_form_with_empty_string_returns_null,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_hydrated_form_with_null_value_returns_null,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_int_value_hydrated_returns_float,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_string_value_hydrated_returns_float,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_can_hydrate_int_or_string,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_float_value_hydrated_returns_int,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_int_value_hydrated_returns_int,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_null_value_hydrated_returns_null,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_string_value_hydrated_returns_int,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/TypedPropertiesUnitTest.php,test_can_set_uninitialized_typed_properties,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_allows_collection_subclass,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_hydrates_a_collection,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_hydrates_a_custom_collection_subclass,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_rejects_arbitrary_class_with_array_constructor,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_rejects_non_collection_class,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_hydrated_form_with_null_value_returns_null,ported,,crates/livewire/tests/upstream_synth_float_synth.rs::hydrated_form_with_null_value_returns_null
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_int_value_hydrated_returns_float,ported,,crates/livewire/tests/upstream_synth_float_synth.rs::int_value_hydrated_returns_float
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php,test_string_value_hydrated_returns_float,skipped,PHP type juggling: the strings '3' and '3.14' are cast to floats; serde rejects a string for an f64,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_can_hydrate_int_or_string,adapted,"`int|string` is an untagged enum inside an `Option` (upstream ends on null). Kept: 3, '3.14' stays a string, 'foo', null. Dropped: 3.00, 3.14, '3' and '3.00' becoming the int 3, which is PHP type juggling",crates/livewire/tests/upstream_synth_int_synth.rs::can_hydrate_int_or_string
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_float_value_hydrated_returns_int,skipped,PHP type juggling: 3.00 and 3.14 are truncated to the int 3; serde rejects a float for an i64,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_int_value_hydrated_returns_int,ported,,crates/livewire/tests/upstream_synth_int_synth.rs::int_value_hydrated_returns_int
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_null_value_hydrated_returns_null,ported,,crates/livewire/tests/upstream_synth_int_synth.rs::null_value_hydrated_returns_null
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/IntSynthUnitTest.php,test_string_value_hydrated_returns_int,skipped,PHP type juggling: '3' and '3.14' are cast to the int 3; serde rejects a string for an i64,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/Tests/TypedPropertiesUnitTest.php,test_can_set_uninitialized_typed_properties,ported,,crates/livewire/tests/upstream_synth_typed_properties.rs::can_set_uninitialized_typed_properties
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_allows_collection_subclass,skipped,Same: calls the PHP synthesizer object directly with a class name; the behaviour itself is covered by test_collection_synth_hydrates_a_custom_collection_subclass,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_hydrates_a_collection,ported,,crates/livewire/tests/upstream_synthesizers.rs::collection_synth_hydrates_a_collection
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_hydrates_a_custom_collection_subclass,ported,,crates/livewire/tests/upstream_synthesizers.rs::collection_synth_hydrates_a_custom_collection_subclass
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_rejects_arbitrary_class_with_array_constructor,skipped,Same: PHP class instantiation from snapshot meta,
+m2,HandleComponents,src/Mechanisms/HandleComponents/Synthesizers/UnitTest.php,test_collection_synth_rejects_non_collection_class,skipped,Calls the PHP CollectionSynth directly with a class name in the snapshot meta; snapshots here carry no class names and serde picks the type,
 m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_invalid_call_method_name_returns_419_when_debug_is_disabled,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_invalid_call_method_name_throws_method_not_found_when_debug_is_enabled,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_invalid_call_method_name_throws_method_not_found_when_debug_is_enabled,ported,,crates/livewire/tests/upstream_handle_components.rs::invalid_call_method_name_throws_method_not_found_when_debug_is_enabled
 m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_bypasses_synthesizer_hydration_when_deleting,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_converts_kebab_case_params_to_camel_case_when_matching_component_properties,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_leaves_camel_case_params_when_matching_component_properties,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_leaves_snake_case_params_when_matching_component_properties,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_converts_kebab_case_params_to_camel_case_when_matching_component_properties,skipped,Matches Blade tag attributes (`foo-bar`) to property names at mount; here the caller builds the struct and mount takes no parameters,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_leaves_camel_case_params_when_matching_component_properties,ported,,crates/livewire/tests/upstream_handle_components.rs::it_leaves_camel_case_params_when_matching_component_properties
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_leaves_snake_case_params_when_matching_component_properties,ported,,crates/livewire/tests/upstream_handle_components.rs::it_leaves_snake_case_params_when_matching_component_properties
 m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_restores_laravel_middleware_after_livewire_test,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_uses_the_synthesizers_for_enum_property_updates_when_initial_state_is_null,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_uses_the_synthesizers_for_enum_property_updates_when_initial_state_is_null_inside_form_object,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_kebab_case_params_are_left_as_kebab_if_it_does_not_match_component_property_and_is_stored_in_html_attributes,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_method_not_found_exception_is_not_reported_when_debug_is_disabled,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_uses_the_synthesizers_for_enum_property_updates_when_initial_state_is_null,ported,,crates/livewire/tests/upstream_handle_components.rs::it_uses_the_synthesizers_for_enum_property_updates_when_initial_state_is_null
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_it_uses_the_synthesizers_for_enum_property_updates_when_initial_state_is_null_inside_form_object,ported,,crates/livewire/tests/upstream_handle_components.rs::it_uses_the_synthesizers_for_enum_property_updates_when_initial_state_is_null_inside_form_object
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_kebab_case_params_are_left_as_kebab_if_it_does_not_match_component_property_and_is_stored_in_html_attributes,skipped,Blade component-tag attribute bag (`getHtmlAttributes`); there are no mount parameters by name here,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_method_not_found_exception_is_not_reported_when_debug_is_disabled,adapted,"Upstream hands a MethodNotFoundException to Laravel's exception handler directly; here an APP_DEBUG=false app with an `errors.report_all` counter gets a POST to /livewire/update calling an unknown method, and the test asserts a 4xx response and zero reports",crates/livewire/tests/upstream_handle_components.rs::method_not_found_exception_is_not_reported_when_debug_is_disabled
 m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_method_not_found_exception_is_reported_when_debug_is_enabled,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_negative_zero_float_does_not_cause_checksum_corruption,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_negative_zero_float_does_not_cause_checksum_corruption,ported,,crates/livewire/tests/upstream_handle_components.rs::negative_zero_float_does_not_cause_checksum_corruption
 m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_nested_update_to_uninitialized_typed_property_returns_419_when_debug_is_disabled,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_nested_update_to_uninitialized_typed_property_throws_type_error_when_debug_is_enabled,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_shared_view_state_is_reverted_when_island_render_throws,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_shared_view_state_is_reverted_when_render_throws,pending,,
-m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_synthesized_property_types_are_preserved_after_update,pending,,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_nested_update_to_uninitialized_typed_property_throws_type_error_when_debug_is_enabled,ported,,crates/livewire/tests/upstream_handle_components.rs::nested_update_to_uninitialized_typed_property_throws_type_error_when_debug_is_enabled
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_shared_view_state_is_reverted_when_island_render_throws,skipped,Asserts Blade's shared view-factory state after an `@island` render throws,
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_shared_view_state_is_reverted_when_render_throws,skipped,"Asserts Blade's shared view-factory state (`view()->shared('__livewire')`), which does not exist here",
+m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_synthesized_property_types_are_preserved_after_update,skipped,"Asserts the PHP runtime class (Stringable) of an untyped property survives an update; a Rust field's type is fixed at compile time, so there is nothing to observe",
 m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_uninitialized_integer_can_be_set_to_empty_string,pending,,
 m2,HandleComponents,src/Mechanisms/HandleComponents/UnitTest.php,test_uninitialized_integer_in_a_form_object_can_be_set_to_empty_string,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/CustomUpdateRouteUnitTest.php,test_custom_route_accepts_requests_when_registered,pending,,
@@ -1184,9 +1184,9 @@ m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,tes
 m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_generates_unique_prefix_from_app_key,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_map_path_uses_prefix,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_preview_path_uses_prefix,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_same_app_key_generates_same_prefix,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_script_path_uses_prefix,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_update_path_uses_prefix,pending,,
+m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_same_app_key_generates_same_prefix,adapted,There is no prefix function; the test renders the script tag twice and asserts data-update-uri and src are the same both times.,crates/livewire/tests/upstream_endpoint_resolver.rs::same_app_key_generates_same_prefix
+m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_script_path_uses_prefix,adapted,The script is served under the fixed /vendor/livewire rather than the hashed prefix; the test asserts the tag's src is <data-module-url>/livewire.js and that livewire.js and livewire.min.js are both served there.,crates/livewire/tests/upstream_endpoint_resolver.rs::script_path_uses_prefix
+m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_update_path_uses_prefix,adapted,"The update URI is the fixed /livewire/update rather than <hashed prefix>/update; the test asserts the constant, that the script tag advertises it and that the path is a routed POST endpoint.",crates/livewire/tests/upstream_endpoint_resolver.rs::update_path_uses_prefix
 m2,HandleRequests,src/Mechanisms/HandleRequests/EndpointResolverUnitTest.php,test_upload_path_uses_prefix,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/EnforceWebMiddlewareUnitTest.php,test_additional_middleware_is_preserved_when_web_is_auto_added,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/EnforceWebMiddlewareUnitTest.php,test_web_middleware_is_automatically_added_to_custom_route_when_missing,pending,,
@@ -1203,27 +1203,27 @@ m2,HandleRequests,src/Mechanisms/HandleRequests/PayloadGuardsUnitTest.php,test_p
 m2,HandleRequests,src/Mechanisms/HandleRequests/PayloadGuardsUnitTest.php,test_rejects_payload_exceeding_max_size,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/PayloadGuardsUnitTest.php,test_rejects_too_many_calls,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/PayloadGuardsUnitTest.php,test_rejects_too_many_components,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_bad_checksum_exception_is_not_reported_when_debug_is_disabled,pending,,
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_bad_checksum_exception_is_not_reported_when_debug_is_disabled,adapted,There is no CorruptComponentPayloadException to hand to an exception handler; the test posts a snapshot with a bad checksum with APP_DEBUG=false and asserts 419 and assert_nothing_reported().,crates/livewire/tests/upstream_handle_requests.rs::bad_checksum_exception_is_not_reported_when_debug_is_disabled
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_bad_checksum_exception_is_reported_when_debug_is_enabled,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_bad_checksum_returns_419,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_catch_all_route_does_not_intercept_livewire_update_requests,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_default_livewire_update_route_is_registered,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_duplicate_route_is_not_registered_when_livewire_update_route_already_exists,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_get_update_uri_works_when_route_name_is_not_indexed,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_get_update_uri_works_when_update_route_property_is_null,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_legitimate_typeerror_is_reported,pending,,
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_bad_checksum_returns_419,ported,,crates/livewire/tests/upstream_handle_requests.rs::bad_checksum_returns_419
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_catch_all_route_does_not_intercept_livewire_update_requests,ported,,crates/livewire/tests/upstream_handle_requests.rs::catch_all_route_does_not_intercept_livewire_update_requests
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_default_livewire_update_route_is_registered,adapted,"The route collection and route names cannot be inspected; the test asserts the script tag advertises data-update-uri=""/livewire/update"" (fixed, not hashed), that a POST there succeeds, that GET there is 405 and that POST /livewire/other is 404.",crates/livewire/tests/upstream_handle_requests.rs::default_livewire_update_route_is_registered
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_duplicate_route_is_not_registered_when_livewire_update_route_already_exists,skipped,"Asserts that booting a second HandleRequests mechanism against Laravel's cached route collection adds no second named route; there is no route cache, no mechanism object and no boot phase here.",
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_get_update_uri_works_when_route_name_is_not_indexed,skipped,Uses reflection to remove the route from Laravel's RouteCollection nameList (Octane worker reset); there are no named-route lookups here.,
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_get_update_uri_works_when_update_route_property_is_null,skipped,"Simulates Laravel's route cache leaving HandleRequests::$updateRoute null; there is no route cache or lazily resolved route here, the URI is a constant.",
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_legitimate_typeerror_is_reported,adapted,"A Rust method cannot return a value of the wrong type; the method instead fails with a ParseIntError in its body. The test asserts it is reported (assert_reported::<ParseIntError>()) and that the response is 500, where upstream answers 419 for a TypeError outside debug mode.",crates/livewire/tests/upstream_handle_requests.rs::legitimate_typeerror_is_reported
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_malformed_calls_returns_404,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_malformed_request_payload_returns_404,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_malformed_snapshot_returns_404,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_require_livewire_headers_middleware_is_not_duplicated_on_update,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_snapshot_json_encode_failure_throws_exception,pending,,
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_require_livewire_headers_middleware_is_not_duplicated_on_update,skipped,Asserts that a Laravel Route object's middleware array is not appended to on each request; routes here are immutable once the application is built and have no inspectable middleware list.,
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_snapshot_json_encode_failure_throws_exception,skipped,Asserts json_encode throws for a PHP string holding an invalid UTF-8 byte; a Rust String is always valid UTF-8 and encoding a serde_json::Value cannot fail.,
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_tampered_property_type_is_not_reported,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_type_mismatched_update_value_returns_419,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_update_endpoint_returns_404_without_either_required_header,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_update_endpoint_returns_404_without_json_content_type,pending,,
 m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_update_endpoint_returns_404_without_x_livewire_header,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_update_endpoint_succeeds_with_required_headers,pending,,
-m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_valid_request_returns_200,pending,,
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_update_endpoint_succeeds_with_required_headers,ported,,crates/livewire/tests/upstream_handle_requests.rs::update_endpoint_succeeds_with_required_headers
+m2,HandleRequests,src/Mechanisms/HandleRequests/UnitTest.php,test_valid_request_returns_200,ported,,crates/livewire/tests/upstream_handle_requests.rs::valid_request_returns_200
 php,HandleRouting,src/Mechanisms/HandleRouting/ProviderOrderUnitTest.php,test_lazy_route_macros_are_available_to_packages_that_boot_before_livewire,skipped,Laravel service provider ordering,
 later,HandleRouting,src/Mechanisms/HandleRouting/UnitTest.php,test_can_route_to_a_class_based_component_from_standard_route,pending,,
 later,HandleRouting,src/Mechanisms/HandleRouting/UnitTest.php,test_can_use_authorization_middleware_with_route_livewire_macro_and_anonymous_component,pending,,
@@ -1291,11 +1291,11 @@ m2,PersistentMiddleware,src/Mechanisms/PersistentMiddleware/UnitTest.php,test_it
 m2,PersistentMiddleware,src/Mechanisms/PersistentMiddleware/UnitTest.php,test_livewire_update_succeeds_when_view_route_has_stale_container,pending,,
 m2,PersistentMiddleware,src/Mechanisms/PersistentMiddleware/UnitTest.php,test_persistent_middleware_response_is_returned_on_subsequent_requests,pending,,
 m2,PersistentMiddleware,src/Mechanisms/PersistentMiddleware/UnitTest.php,test_persistent_middleware_runs_again_when_a_route_reappears_non_consecutively_in_a_bundle,pending,,
-m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_component_renders_like_normal,pending,,
+m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_component_renders_like_normal,adapted,"Upstream passes if the HTML contains the component id or `foo`; the view is an empty div, so only the id is asserted",crates/livewire/tests/upstream_component_skip_render.rs::component_renders_like_normal
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_imperative_skip_render_still_skips_a_mixed_batch,pending,,
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_magic_action_makes_a_renderless_batch_render,pending,,
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_on_redirect_in_mount_render_is_not_called,pending,,
-m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_on_skip_render_render_is_not_called,pending,,
+m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_on_skip_render_render_is_not_called,ported,,crates/livewire/tests/upstream_component_skip_render.rs::on_skip_render_render_is_not_called
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_render_is_skipped_when_all_batched_calls_are_renderless,pending,,
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_render_not_skipped_when_a_renderless_action_attribute_event_is_batched_with_a_normal_call,pending,,
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_render_not_skipped_when_a_renderless_action_attribute_is_batched_with_a_normal_call,pending,,
@@ -1303,8 +1303,8 @@ m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_render_not_sk
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_renderless_batching_is_order_independent,pending,,
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_renderless_event_is_counted_as_a_renderless_call,pending,,
 m2,Tests,src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php,test_with_skip_render_attribute_render_is_not_called,pending,,
-m2,Tests,src/Mechanisms/Tests/DirectlyAssignComponentParametersAsPropertiesUnitTest.php,test_parameters_are_directly_set_as_properties_even_if_mount_method_accepts_them_too,pending,,
-m2,Tests,src/Mechanisms/Tests/DirectlyAssignComponentParametersAsPropertiesUnitTest.php,test_parameters_are_directly_set_as_properties_without_mount_method,pending,,
+m2,Tests,src/Mechanisms/Tests/DirectlyAssignComponentParametersAsPropertiesUnitTest.php,test_parameters_are_directly_set_as_properties_even_if_mount_method_accepts_them_too,adapted,"`mount` takes no parameters here, so it copies `foo`/`baz` from the properties the caller set into `fooFromMount`/`bazFromMount`; still asserts `barbobbarbob`",crates/livewire/tests/upstream_directly_assign_component_parameters.rs::parameters_are_directly_set_as_properties_even_if_mount_method_accepts_them_too
+m2,Tests,src/Mechanisms/Tests/DirectlyAssignComponentParametersAsPropertiesUnitTest.php,test_parameters_are_directly_set_as_properties_without_mount_method,ported,,crates/livewire/tests/upstream_directly_assign_component_parameters.rs::parameters_are_directly_set_as_properties_without_mount_method
 php,Tests,src/Mechanisms/Tests/InlineBladeTemplatesUnitTest.php,test_renders_inline_blade_template,skipped,inline Blade templates,
 php,Tests,src/Mechanisms/Tests/LivewireDirectiveUnitTest.php,test_component_is_loaded_with_blade_directive,skipped,Blade `@livewire` directive,
 php,Tests,src/Mechanisms/Tests/LivewireDirectiveUnitTest.php,test_component_is_loaded_with_blade_directive_by_classname,skipped,Blade `@livewire` directive,
@@ -1337,33 +1337,33 @@ php,ComponentMethodBindingsUnitTest,src/Tests/ComponentMethodBindingsUnitTest.ph
 php,ComponentMethodBindingsUnitTest,src/Tests/ComponentMethodBindingsUnitTest.php,test_mount_method_receives_route_and_implicit_model_optional_binding_and_dependency_injection,skipped,PHP implicit model binding,
 php,ComponentUsesCustomNameUnitTest,src/Tests/ComponentUsesCustomNameUnitTest.php,test_preserves_name_property,skipped,component class discovery,
 php,ComponentUsesCustomNameUnitTest,src/Tests/ComponentUsesCustomNameUnitTest.php,test_uses_default_component_name,skipped,component class discovery,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_can_call_methods_that_share_lifecycle_prefix_but_are_not_lifecycle_hooks,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_can_only_call_methods_defined_by_user,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_can_only_set_public_properties,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_boot_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_booted_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_dehydrate_from_frontend,pending,,
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_can_call_methods_that_share_lifecycle_prefix_but_are_not_lifecycle_hooks,ported,,crates/livewire/tests/upstream_components_are_secure.rs::can_call_methods_that_share_lifecycle_prefix_but_are_not_lifecycle_hooks
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_can_only_call_methods_defined_by_user,ported,,crates/livewire/tests/upstream_components_are_secure.rs::can_only_call_methods_defined_by_user
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_can_only_set_public_properties,ported,,crates/livewire/tests/upstream_components_are_secure.rs::can_only_set_public_properties
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_boot_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_boot_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_booted_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_booted_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_dehydrate_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_dehydrate_from_frontend
 m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_exception_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_hydrate_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_hydrate_property_variant_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_mount_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_rendered_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_rendering_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_trait_boot_variant_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_trait_booted_variant_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_trait_mount_variant_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_updated_hook_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_updating_hook_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_with_from_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_component_name_cannot_be_tampered_with_on_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_data_cannot_be_tampered_with_on_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_id_cannot_be_tampered_with_on_frontend,pending,,
-m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_throws_method_not_found_exception_when_action_missing,pending,,
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_hydrate_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_hydrate_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_hydrate_property_variant_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_hydrate_property_variant_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_mount_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_mount_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_rendered_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_rendered_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_rendering_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_rendering_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_trait_boot_variant_from_frontend,skipped,PHP traits: `bootStubTrait` is a hook only because the class uses a trait named StubTrait,
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_trait_booted_variant_from_frontend,skipped,PHP traits: `bootedStubTrait` is a hook only because the class uses a trait named StubTrait,
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_trait_mount_variant_from_frontend,skipped,PHP traits: `mountStubTrait` is a hook only because the class uses a trait named StubTrait,
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_updated_hook_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_updated_hook_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_updating_hook_from_frontend,ported,,crates/livewire/tests/upstream_components_are_secure.rs::cannot_call_updating_hook_from_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_cannot_call_with_from_frontend,skipped,"Blade views: `with()` is the SupportWithMethod hook that passes extra data to the Blade view; `render` returns Html here, so no method named `with` has framework meaning",
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_component_name_cannot_be_tampered_with_on_frontend,adapted,"same as above: memo.name changed to the registered ""unsafe"" component, posted to /livewire/update, asserts 419 (a successful hijack would panic into a 500)",crates/livewire/tests/upstream_components_are_secure.rs::component_name_cannot_be_tampered_with_on_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_data_cannot_be_tampered_with_on_frontend,adapted,"Testable cannot swap in a tampered snapshot, so the test posts the tampered snapshot of a rendered page to /livewire/update and asserts 419 (file builds its own app with registered components instead of common::create)",crates/livewire/tests/upstream_components_are_secure.rs::data_cannot_be_tampered_with_on_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_id_cannot_be_tampered_with_on_frontend,adapted,"same as above: tampered memo.id posted to /livewire/update, asserts 419",crates/livewire/tests/upstream_components_are_secure.rs::id_cannot_be_tampered_with_on_frontend
+m2,ComponentsAreSecureUnitTest,src/Tests/ComponentsAreSecureUnitTest.php,test_throws_method_not_found_exception_when_action_missing,ported,,crates/livewire/tests/upstream_components_are_secure.rs::throws_method_not_found_exception_when_action_missing
 php,InvadeHelperUnitTest,src/Tests/InvadeHelperUnitTest.php,test_call_method,skipped,PHP reflection helper,
 php,InvadeHelperUnitTest,src/Tests/InvadeHelperUnitTest.php,test_get_property,skipped,PHP reflection helper,
 php,InvadeHelperUnitTest,src/Tests/InvadeHelperUnitTest.php,test_set_property,skipped,PHP reflection helper,
 m2,LifecycleHooksUnitTest,src/Tests/LifecycleHooksUnitTest.php,testExceptionInterceptor,pending,,
-m2,LifecycleHooksUnitTest,src/Tests/LifecycleHooksUnitTest.php,test_refresh_magic_method,pending,,
+m2,LifecycleHooksUnitTest,src/Tests/LifecycleHooksUnitTest.php,test_refresh_magic_method,ported,,crates/livewire/tests/upstream_lifecycle_hooks_root.rs::refresh_magic_method
 m2,LifecycleHooksUnitTest,src/Tests/LifecycleHooksUnitTest.php,test_set_magic_method,pending,,
 php,LivewireAssetsDirectiveUnitTest,src/Tests/LivewireAssetsDirectiveUnitTest.php,test_asset_url_passed_into_blade_assets_directive,skipped,Blade asset directives,
 php,LivewireAssetsDirectiveUnitTest,src/Tests/LivewireAssetsDirectiveUnitTest.php,test_asset_url_trailing_slashes_are_trimmed,skipped,Blade asset directives,
@@ -1373,14 +1373,14 @@ php,LivewireAssetsDirectiveUnitTest,src/Tests/LivewireAssetsDirectiveUnitTest.ph
 php,LivewireAssetsDirectiveUnitTest,src/Tests/LivewireAssetsDirectiveUnitTest.php,test_nonce_passed_into_directive_gets_added_as_script_tag_attribute,skipped,Blade asset directives,
 php,LivewireRouteCachingUnitTest,src/Tests/LivewireRouteCachingUnitTest.php,test_livewire_script_route_is_cacheable,skipped,Laravel route cache,
 php,LivewireRouteCachingUnitTest,src/Tests/LivewireRouteCachingUnitTest.php,test_livewire_update_route_is_cacheable,skipped,Laravel route cache,
-m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_initialized_public_property_shows_value,pending,,
-m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_initialized_public_typed_property_shows_value,pending,,
-m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_modified_initialized_public_property_should_not_revert_after_subsequent_hydration,pending,,
-m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_property_is_null,pending,,
-m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_typed_property_is_null,pending,,
-m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_typed_property_is_still_null_after_refresh,pending,,
-m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_union_typed_property_is_null,pending,,
-m2,PublicPropertyHydrationHooksUnitTest,src/Tests/PublicPropertyHydrationHooksUnitTest.php,test_public_properties_can_be_cast,pending,,
+m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_initialized_public_property_shows_value,ported,,crates/livewire/tests/upstream_public_properties_are_initialized.rs::initialized_public_property_shows_value
+m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_initialized_public_typed_property_shows_value,ported,,crates/livewire/tests/upstream_public_properties_are_initialized.rs::initialized_public_typed_property_shows_value
+m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_modified_initialized_public_property_should_not_revert_after_subsequent_hydration,ported,,crates/livewire/tests/upstream_public_properties_are_initialized.rs::modified_initialized_public_property_should_not_revert_after_subsequent_hydration
+m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_property_is_null,ported,,crates/livewire/tests/upstream_public_properties_are_initialized.rs::uninitialized_public_property_is_null
+m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_typed_property_is_null,adapted,PHP's uninitialised `public string $message;` becomes `Option<String>` starting as `None`,crates/livewire/tests/upstream_public_properties_are_initialized.rs::uninitialized_public_typed_property_is_null
+m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_typed_property_is_still_null_after_refresh,adapted,PHP's uninitialised `public string $message;` becomes `Option<String>` starting as `None`,crates/livewire/tests/upstream_public_properties_are_initialized.rs::uninitialized_public_typed_property_is_still_null_after_refresh
+m2,PublicPropertiesAreInitializedUnitTest,src/Tests/PublicPropertiesAreInitializedUnitTest.php,test_uninitialized_public_union_typed_property_is_null,skipped,Asserts on an uninitialised PHP union-typed property (`string | Stringable`); union types do not exist here and the `Option<String>` form is the previous test,
+m2,PublicPropertyHydrationHooksUnitTest,src/Tests/PublicPropertyHydrationHooksUnitTest.php,test_public_properties_can_be_cast,skipped,"Marked skipped upstream; asserts PHP class identity (`get_class` is `Carbon`, `Collection`, `Stringable`) of untyped properties re-cast in `hydrate`/`dehydrate`, which a typed struct cannot do",
 m2,QueryParamsUnitTest,src/Tests/QueryParamsUnitTest.php,test_it_does_not_set_name_when_no_query_params_are_provided,pending,,
 m2,QueryParamsUnitTest,src/Tests/QueryParamsUnitTest.php,test_it_sets_name_from_query_params,pending,,
 php,RootIndexComponentUnitTest,src/Tests/RootIndexComponentUnitTest.php,test_root_index_class_gets_a_usable_name,skipped,component class discovery,
