@@ -3,7 +3,9 @@
 
 Each line is `STATUS|file|test|reason`. ADAPTED and SKIPPED rows get that status and reason;
 PORTED rows are claimed by the tests themselves; PENDING rows stay pending and keep their
-reason in the report as the note of what is missing.
+reason in the report as the note of what is missing. BLOCKED rows cannot be ported until
+Laravel Rust offers what the reason names; DEFERRED rows wait for a feature of a later
+milestone.
 """
 
 import csv
@@ -25,9 +27,9 @@ for report in sorted((ROOT / "reports").glob("*.txt")):
         row = index.get((file, name))
         if row is None:
             unknown.append(f"{report.name}: {file} :: {name}")
-        elif status in ("ADAPTED", "SKIPPED"):
+        elif status in ("ADAPTED", "SKIPPED", "BLOCKED", "DEFERRED"):
             row["status"], row["reason"] = status.lower(), reason
-        elif status == "PORTED" and row["status"] in ("adapted", "skipped"):
+        elif status in ("PORTED", "PENDING") and row["status"] in ("adapted", "skipped", "blocked", "deferred"):
             row["status"], row["reason"] = "pending", ""
 
 with LEDGER.open("w", newline="", encoding="utf-8") as handle:

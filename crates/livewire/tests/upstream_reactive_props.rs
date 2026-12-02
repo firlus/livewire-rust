@@ -127,6 +127,83 @@ impl AnyValueParent {
     }
 }
 
+/// Not upstream: a child whose reactive property is a float that may be missing. A float that
+/// is not finite has no JSON form; `serde_json` writes it as null, which this type reads back.
+#[derive(Default, Serialize, Deserialize)]
+struct FloatChild {
+    value: Option<f64>,
+    changes: i64,
+}
+
+#[livewire::component(name = "float-child", reactive = ["value"])]
+impl FloatChild {
+    fn updated_value(&mut self) {
+        self.changes += 1;
+    }
+
+    fn render(&self) -> Html {
+        Html::raw(format!("<div>{:?}</div>", self.value))
+    }
+}
+
+/// Not upstream: passes NAN or INF to a [`FloatChild`], as `kind` says. The parent cannot hold
+/// such a float itself between requests, so it makes one each time it renders.
+#[derive(Default, Serialize, Deserialize)]
+struct FloatParent {
+    kind: String,
+    renders: i64,
+}
+
+#[livewire::component(name = "float-parent")]
+impl FloatParent {
+    fn rendering(&mut self) {
+        self.renders += 1;
+    }
+
+    async fn render(&self, context: &Context<'_>) -> Result<Html> {
+        let value = if self.kind == "nan" { f64::NAN } else { f64::INFINITY };
+        let child = context.child("child", FloatChild { value: Some(value), changes: 0 }).await?;
+
+        Ok(Html::raw(format!("<div>{child}</div>")))
+    }
+}
+
+/// PHP: the anonymous component of `test_mutating_reactive_model_attributes_still_throws`,
+/// with a number where upstream has an Eloquent model.
+#[derive(Default, Serialize, Deserialize)]
+struct MutatingChild {
+    count: i64,
+}
+
+#[livewire::component(name = "mutating-child", reactive = ["count"])]
+impl MutatingChild {
+    /// PHP: `$this->article->title = 'Changed'`.
+    pub fn rename(&mut self) {
+        self.count += 1;
+    }
+
+    pub fn leave(&mut self) {}
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+/// Not upstream: the parent upstream fakes for the component above.
+#[derive(Default, Serialize, Deserialize)]
+struct MutatingParent {
+    count: i64,
+}
+
+#[livewire::component(name = "mutating-parent")]
+impl MutatingParent {
+    async fn render(&self, context: &Context<'_>) -> Result<Html> {
+        let child = context.child("child", MutatingChild { count: self.count }).await?;
+
+        Ok(Html::raw(format!("<div>{child}</div>")))
+    }
+}
+
 fn create() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -137,7 +214,11 @@ fn create() -> Application {
                     .component::<ChildWithUpdateHooks>()
                     .component::<Parent>()
                     .component::<AnyValueChild>()
-                    .component::<AnyValueParent>(),
+                    .component::<AnyValueParent>()
+                    .component::<FloatChild>()
+                    .component::<FloatParent>()
+                    .component::<MutatingChild>()
+                    .component::<MutatingParent>(),
             );
         })
         .create()
@@ -241,6 +322,88 @@ async fn values_match_returns_false_for_different_scalars_and_arrays(app: Applic
     ] {
         assert!(child_sees_a_change(&app, current.clone(), passed.clone()).await?, "{current} -> {passed}");
     }
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportReactiveProps/UnitTest.php :: test_values_match_returns_false_when_either_value_cannot_be_json_encoded
+#[laravel::test(app = create)]
+async fn values_match_returns_false_when_either_value_cannot_be_json_encoded(app: Application) -> Result<()> {
+    // One side encodable, one side not: a change, as upstream. The value that cannot be
+    // encoded is null by the time anything compares it.
+    assert_eq!(json!(f64::NAN), Value::Null);
+    assert_eq!(json!(f64::INFINITY), Value::Null);
+    assert!(child_sees_a_change(&app, json!("hello"), json!(f64::NAN)).await?);
+    assert!(child_sees_a_change(&app, json!(f64::NAN), json!("hello")).await?);
+
+    // Both NAN, and both INF: upstream counts these as different, so that two values that
+    // cannot be encoded never pass for each other. Here both are written as null, the child
+    // holds no float at all, and null passed to null is no change.
+    for kind in ["nan", "inf"] {
+        let parent = livewire(FloatParent { kind: kind.to_owned(), renders: 0 }).await?;
+        let snapshots = snapshots_in(parent.html());
+        let [parent, child] = snapshots.as_slice() else { panic!("expected a parent and one child") };
+        assert_eq!(serde_json::from_str::<Value>(child).unwrap()["data"]["value"], Value::Null);
+
+        // The parent renders again and passes the same float.
+        let child = update_parent_with_child(&app, parent, child, json!({ "renders": 1 })).await;
+
+        assert_eq!(child["data"]["value"], Value::Null, "{kind}");
+        assert_eq!(child["data"]["changes"], 0, "{kind}");
+    }
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportReactiveProps/UnitTest.php :: test_mutating_reactive_model_attributes_still_throws
+#[laravel::test(app = create)]
+async fn mutating_reactive_model_attributes_still_throws(app: Application) -> Result<()> {
+    let call = |method: &str| json!([{ "method": method, "params": [], "metadata": {} }]);
+    let parent = livewire(MutatingParent { count: 1 }).await?;
+    let snapshots = snapshots_in(parent.html());
+    let [parent, child] = snapshots.as_slice() else { panic!("expected a parent and one child") };
+
+    // PHP: `SupportReactiveProps::$pendingChildParams[$child->id()] = ['article' => $article]`
+    // and `$child->call('rename')`: the parent passes what the child has, the child changes it.
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(json!({ "components": [
+            { "snapshot": parent, "updates": {}, "calls": call("$refresh") },
+            { "snapshot": child, "updates": {}, "calls": call("rename") },
+        ] }))
+        .await
+        .assert_status(500)
+        .assert_reported::<livewire::CannotMutateReactiveProp>();
+
+    // Not upstream: the same without the parent in the request, and for a value the browser
+    // sends for the property.
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(json!({ "components": [{ "snapshot": child, "updates": {}, "calls": call("rename") }] }))
+        .await
+        .assert_status(500)
+        .assert_reported::<livewire::CannotMutateReactiveProp>();
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(json!({ "components": [{ "snapshot": child, "updates": { "count": 9 }, "calls": [] }] }))
+        .await
+        .assert_status(500)
+        .assert_reported::<livewire::CannotMutateReactiveProp>();
+
+    // A method that leaves the property alone is fine, with and without the parent.
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(json!({ "components": [{ "snapshot": child, "updates": {}, "calls": call("leave") }] }))
+        .await
+        .assert_ok();
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(json!({ "components": [
+            { "snapshot": parent, "updates": { "count": 2 }, "calls": [] },
+            { "snapshot": child, "updates": {}, "calls": call("leave") },
+        ] }))
+        .await
+        .assert_ok();
 
     Ok(())
 }

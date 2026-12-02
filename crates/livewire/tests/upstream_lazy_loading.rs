@@ -11,8 +11,8 @@
 use laravel::Result;
 use laravel::testing::prelude::*;
 use laravel::view::Html;
-use livewire::LivewireServiceProvider;
-use livewire::testing::test_lazy;
+use livewire::testing::{mounting, test as livewire, test_lazy};
+use livewire::{Context, LivewireServiceProvider};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -54,6 +54,60 @@ impl LazyBeta {
     }
 }
 
+/// PHP: `BasicLazyComponent`, with `#[Lazy]`.
+#[derive(Default, Serialize, Deserialize)]
+struct BasicLazyComponent {}
+
+#[livewire::component(name = "lazy-component", lazy)]
+impl BasicLazyComponent {
+    fn placeholder(&self) -> Html {
+        Html::raw("<div>Loading...</div>")
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div>Hello world!</div>")
+    }
+}
+
+/// PHP: `BasicDeferComponent`, with `#[Defer]`.
+#[derive(Default, Serialize, Deserialize)]
+struct BasicDeferComponent {}
+
+#[livewire::component(name = "defer-component", defer)]
+impl BasicDeferComponent {
+    fn placeholder(&self) -> Html {
+        Html::raw("<div>Loading...</div>")
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div>Hello world!</div>")
+    }
+}
+
+/// PHP: the anonymous component that renders `<livewire:lazy-component />`.
+#[derive(Default, Serialize, Deserialize)]
+struct RendersLazyComponent {}
+
+#[livewire::component(name = "renders-lazy-component")]
+impl RendersLazyComponent {
+    async fn render(&self, context: &Context<'_>) -> Result<Html> {
+        let child = context.child("lazy-component", BasicLazyComponent::default()).await?;
+
+        Ok(Html::raw(format!("<div>{child}</div>")))
+    }
+}
+
+/// PHP: the anonymous component that is not lazy.
+#[derive(Default, Serialize, Deserialize)]
+struct NotLazy {}
+
+#[livewire::component(name = "not-lazy")]
+impl NotLazy {
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
 fn create() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -61,6 +115,78 @@ fn create() -> Application {
             providers.add(LivewireServiceProvider::new().component::<LazyAlpha>().component::<LazyBeta>());
         })
         .create()
+}
+
+// upstream: src/Features/SupportLazyLoading/UnitTest.php :: test_can_disable_lazy_loading_during_unit_tests
+#[laravel::test(app = create)]
+async fn can_disable_lazy_loading_during_unit_tests(_app: Application) -> Result<()> {
+    mounting().without_lazy_loading().test(RendersLazyComponent::default()).await?.assert_dont_see("Loading...").assert_see("Hello world!");
+
+    // Without the switch the child is lazy, so the switch is what the assertions above show.
+    livewire(RendersLazyComponent::default()).await?.assert_see("Loading...").assert_dont_see("Hello world!");
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportLazyLoading/UnitTest.php :: test_can_disable_lazy_loading_with_lazy_false_parameter
+#[laravel::test(app = create)]
+async fn can_disable_lazy_loading_with_lazy_false_parameter(_app: Application) -> Result<()> {
+    mounting().lazy(false).test(BasicLazyComponent::default()).await?.assert_dont_see("Loading...").assert_see("Hello world!");
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportLazyLoading/UnitTest.php :: test_can_disable_deferred_loading_with_defer_false_parameter
+#[laravel::test(app = create)]
+async fn can_disable_deferred_loading_with_defer_false_parameter(_app: Application) -> Result<()> {
+    mounting().defer(false).test(BasicDeferComponent::default()).await?.assert_dont_see("Loading...").assert_see("Hello world!");
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportLazyLoading/UnitTest.php :: test_lazy_false_does_not_affect_defer_attribute
+#[laravel::test(app = create)]
+async fn lazy_false_does_not_affect_defer_attribute(_app: Application) -> Result<()> {
+    let component = mounting().lazy(false).test(BasicDeferComponent::default()).await?;
+
+    // Still deferred: the placeholder loads the component as soon as the page has.
+    assert!(component.html().contains(r#"x-init="$wire.__lazyLoad()""#), "{}", component.html());
+    component.assert_see("Loading...").assert_dont_see("Hello world!");
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportLazyLoading/UnitTest.php :: test_defer_false_does_not_affect_lazy_attribute
+#[laravel::test(app = create)]
+async fn defer_false_does_not_affect_lazy_attribute(_app: Application) -> Result<()> {
+    let component = mounting().defer(false).test(BasicLazyComponent::default()).await?;
+
+    // Still lazy: the placeholder loads the component when it scrolls into view.
+    assert!(component.html().contains(r#"x-intersect="$wire.__lazyLoad()""#), "{}", component.html());
+    component.assert_see("Loading...").assert_dont_see("Hello world!");
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportLazyLoading/UnitTest.php :: test_a_lazy_load_call_on_a_non_lazy_component_is_not_claimed
+#[laravel::test(app = create)]
+async fn a_lazy_load_call_on_a_non_lazy_component_is_not_claimed(_app: Application) -> Result<()> {
+    let Err(error) = livewire(NotLazy::default()).await?.call("__lazyLoad", [json!("invalid")]).await else {
+        panic!("`__lazyLoad` should not be callable on a component that is not lazy");
+    };
+
+    // PHP: `MethodNotFoundException`.
+    assert!(error.is::<livewire::MethodNotFound>(), "{error}");
+    assert_eq!(error.status().as_u16(), 404, "{error}");
+
+    // A component that is lazy by its own declaration but was mounted in full has no such
+    // method either.
+    let Err(error) = mounting().lazy(false).test(BasicLazyComponent::default()).await?.call("__lazyLoad", []).await else {
+        panic!("`__lazyLoad` should not be callable on a component that was mounted in full");
+    };
+    assert!(error.is::<livewire::MethodNotFound>(), "{error}");
+
+    Ok(())
 }
 
 // upstream: src/Features/SupportLazyLoading/UnitTest.php :: test_a_lazy_component_loads_with_its_own_mount_params

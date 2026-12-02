@@ -25,6 +25,8 @@ Every row of scope `m2` must end as one of:
 
 - `ported` — claimed by a Rust test that asserts the same behaviour.
 - `adapted` — claimed, but something had to differ. Set it with `python3 parity/mark.py adapted "<what differs>" <file> <test>`.
+- `blocked` — cannot be ported until Laravel Rust offers what the reason names (report status `BLOCKED`).
+- `deferred` — waits for a feature of a later milestone (report status `DEFERRED`).
 - `skipped` — nothing to port. Set it with `python3 parity/mark.py skipped "<why>" <file> <test>...`.
 
 Skip a test only when what it asserts cannot exist here, and say why in terms of the mechanism: PHP traits, container injection, Blade views, Eloquent models, PHP type juggling. A missing feature is `pending`, not `skipped`.
@@ -180,6 +182,12 @@ More, added later:
 | `$this->redirectIntended('/default')` | `effects.redirect_intended("/default")`; it pulls `url.intended` from the session, so seed it in a page handler over HTTP |
 | `EndpointResolver::prefix()`, `updatePath()`, … | `livewire.paths()` on the resolved `livewire::Livewire` (`resolve::<livewire::Livewire>().await?`): `prefix`, `update`, `upload`, `preview`, `script`, `script_min`, `script_map`. The prefix is `/livewire` by default; `LivewireConfig { hash_endpoint_prefix: true, .. }` derives `/livewire-<8 hex>` from the key, `endpoint_prefix: Some(..)` sets it |
 | `Livewire::setUpdateRoute(..)` | `LivewireConfig { update_uri: Some("/custom/livewire/update".into()), .. }` set with `.with_config(\|config, _\| config.section_mut::<LivewireConfig>().update_uri = Some(..))`; the default path then answers 404. The route is always in the `web` group |
+| `$file->store($dir, $disk)`, `storeAs`, `hashName()` | `upload.store_on(disk, dir).await?`, `store_as_on(disk, dir, name)`, `upload.hash_name()`; `store("/")` is the disk's root |
+| `livewire.temporary_file_upload.*` | `LivewireConfig`: `upload_disk`, `upload_max_kilobytes`, `upload_cleanup`, `upload_preview_extensions`; the route's middleware: `LivewireServiceProvider::upload_route(\|route\| { route.middleware(..); })` (default: 60 a minute) |
+| `FileNotPreviewableException` | `error.is::<livewire::FileNotPreviewable>()` |
+| something on the component that needs a Livewire request, such as `$file->temporaryUrl()` | `component.inspect(\|c\| ..).await?` |
+| `Livewire::addPersistentMiddleware(..)` | `LivewireServiceProvider::persist(\|rendered: livewire::Rendered\| async move { .. Ok(()) })`: a check before every component update, given where the component was rendered. Laravel Rust cannot re-run a route's middleware, so the check is shared with the middleware by hand |
+| middleware on the update route | `LivewireServiceProvider::update_route(\|route\| { route.middleware(..); })` |
 
 Requests to the HTTP endpoint need the client's header: `app.post(livewire::UPDATE_URI).header("X-Livewire", "true").json(..)`. The signed snapshot of a component under test is `component.encoded()`.
 

@@ -200,6 +200,18 @@ impl Rule {
             "file" => Self::new("file", Kind::File),
             "image" => Self::new("image", Kind::Image),
             "mimes" => Self::new("mimes", Kind::Mimes(parameters.iter().map(|kind| kind.to_ascii_lowercase()).collect())),
+            "mimetypes" => {
+                // Checked like `mimes`, by the type's usual extension.
+                let kinds = parameters.iter().map(|mime| match mime.to_ascii_lowercase().as_str() {
+                    "image/jpeg" => "jpg".to_owned(),
+                    "image/svg+xml" => "svg".to_owned(),
+                    "text/plain" => "txt".to_owned(),
+                    "audio/mpeg" => "mp3".to_owned(),
+                    "video/quicktime" => "mov".to_owned(),
+                    other => other.rsplit('/').next().unwrap_or(other).to_owned(),
+                });
+                Self::new("mimetypes", Kind::Mimes(kinds.collect()))
+            }
             "extensions" => {
                 Self::new("extensions", Kind::Extensions(parameters.iter().map(|kind| kind.to_ascii_lowercase()).collect()))
             }

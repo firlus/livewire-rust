@@ -89,6 +89,18 @@ refusal! {
     => "The route `{path}` of component `{component}` needs parameters."
 }
 
+refusal! {
+    /// A preview URL was asked for a file of a type that is not previewable.
+    FileNotPreviewable { extension: String }
+    => "File with extension \"{extension}\" is not previewable. See `LivewireConfig::upload_preview_extensions`."
+}
+
+refusal! {
+    /// Several files were uploaded at once to a disk the browser uploads to directly.
+    S3DoesntSupportMultipleFileUploads {}
+    => "S3 temporary file upload driver only supports single file uploads. Remove the [multiple] HTML attribute from your input tag."
+}
+
 impl MethodNotFound {
     /// The same error as the one inside `error`, to wrap again.
     pub(crate) fn of(error: &laravel::Error) -> Self {

@@ -4,6 +4,8 @@
 Each row has a scope:
 
     m2       needed for the Filament port now; must be ported, adapted or skipped with a reason
+             (or blocked: Laravel Rust lacks what the reason names; or deferred: waits for a
+             feature of a later milestone)
     later    a real Livewire feature that Filament does not use; ported after M2
     php      tests PHP, Blade or Laravel mechanics that have no counterpart here; skipped
 
@@ -166,7 +168,7 @@ def claimed(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         key = tuple(row[field] for field in KEY)
         where = found.pop(key, None)
         if where:
-            if row["status"] == "skipped":
+            if row["status"] in ("skipped", "blocked", "deferred"):
                 sys.exit(f"{where} claims a test the ledger skips: {' :: '.join(key)}")
             row["rust_test"] = where
             if row["status"] != "adapted":

@@ -10,14 +10,24 @@ use laravel::session::Session;
 tokio::task_local! {
     static SESSION: Session;
     static QUERY: String;
-    /// The request's origin (scheme and host) and its path.
-    static PLACE: (String, String);
+    /// Where the request being handled was sent.
+    static PLACE: Place;
     /// Where this application's Livewire endpoints are.
     static PATHS: crate::config::Paths;
     /// The headers of the request being handled.
     static REQUEST: RequestInfo;
     /// What component code needs to know about the application.
     static APP: std::sync::Arc<AppInfo>;
+}
+
+/// Where a request was sent.
+#[derive(Debug, Clone)]
+pub(crate) struct Place {
+    /// Scheme and host.
+    pub(crate) origin: String,
+    pub(crate) path: String,
+    /// The URI pattern and domain pattern of the route that matched.
+    pub(crate) route: Option<(String, Option<String>)>,
 }
 
 /// Facts about the application that code without access to the container needs.
@@ -27,10 +37,22 @@ pub(crate) struct AppInfo {
     pub(crate) url: String,
     /// The paths of full-page components, by component type.
     pub(crate) pages: std::collections::HashMap<std::any::TypeId, String>,
+    /// The disk temporary uploads wait on.
+    pub(crate) upload_disk: Option<String>,
+    /// Whether that disk is a bucket browsers upload to directly (S3, Laravel Cloud).
+    pub(crate) upload_remote: bool,
+    /// The extensions a temporary upload may be previewed as.
+    pub(crate) preview_extensions: Vec<String>,
+    /// Where previews are served from.
+    pub(crate) preview_path: String,
 }
 
 pub(crate) async fn with_app<F: Future>(app: std::sync::Arc<AppInfo>, future: F) -> F::Output {
     APP.scope(app, future).await
+}
+
+pub(crate) fn with_app_sync<T>(app: std::sync::Arc<AppInfo>, work: impl FnOnce() -> T) -> T {
+    APP.sync_scope(app, work)
 }
 
 pub(crate) fn app() -> Option<std::sync::Arc<AppInfo>> {
@@ -55,6 +77,9 @@ impl RequestInfo {
                 map.insert(name, value);
             }
         }
+        // A cookie set twice has its later value.
+        let cookies: Vec<&(String, String)> =
+            cookies.iter().enumerate().filter(|(at, (name, _))| !cookies[at + 1..].iter().any(|(later, _)| later == name)).map(|(_, cookie)| cookie).collect();
         if !cookies.is_empty() {
             let cookie = cookies.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ");
             if let Ok(cookie) = laravel::http::header::HeaderValue::from_str(&cookie) {
@@ -106,7 +131,8 @@ pub(crate) async fn share_session(
     next: Next,
 ) -> Response {
     let query = request.uri().query().unwrap_or_default().to_owned();
-    let place = (request.origin(), request.path().to_owned());
+    let route = request.current_route().map(|route| (route.uri().to_owned(), route.domain().map(str::to_owned)));
+    let place = Place { origin: request.origin(), path: request.path().to_owned(), route };
 
     let paths = livewire.paths.clone();
     let info = RequestInfo { headers: request.headers().clone() };
@@ -135,7 +161,7 @@ pub(crate) fn query() -> String {
 
 /// The origin and path of the request being handled, or `None` outside a request of the `web`
 /// group.
-pub(crate) fn place() -> Option<(String, String)> {
+pub(crate) fn place() -> Option<Place> {
     PLACE.try_with(Clone::clone).ok()
 }
 

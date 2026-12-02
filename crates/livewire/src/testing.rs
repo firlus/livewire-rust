@@ -36,6 +36,8 @@ pub struct Testable<C: Component> {
     key: Vec<u8>,
     /// What every request of the test carries.
     request: crate::session::RequestInfo,
+    /// Whether lazy components mount in full for the whole test.
+    eager: bool,
     component: PhantomData<C>,
 }
 
@@ -163,6 +165,7 @@ impl Mounting {
             failed_rules: mounted.failed_rules,
             key: livewire.key.clone(),
             request,
+            eager: self.eager,
             component: PhantomData,
         })
     }
@@ -214,25 +217,41 @@ impl<C: Component> Testable<C> {
             let parameters = [Value::String(property.to_owned()), Value::String(refusal.to_string()), Value::Bool(multiple)];
             return self.call("_uploadErrored", parameters).await;
         }
-        if livewire.config.upload_cleanup {
-            crate::uploads::clean_up().await?;
-        }
-        let mut signed = Vec::with_capacity(files.len());
-        for (client_name, contents) in files {
-            let filename = crate::uploads::store_temporary(&client_name, contents).await?;
-            signed.push(Value::String(crate::uploads::sign_filename(&livewire.key, &filename)));
-        }
+        // In the application's scope, where the upload disk is known.
+        let signed = livewire
+            .scoped(async {
+                if livewire.config.upload_cleanup {
+                    crate::uploads::clean_up().await?;
+                }
+                let mut signed = Vec::with_capacity(files.len());
+                for (client_name, contents) in files {
+                    let filename = crate::uploads::store_temporary(&client_name, contents).await?;
+                    signed.push(Value::String(crate::uploads::sign_filename(&livewire.key, &filename)));
+                }
+                Ok::<_, laravel::Error>(signed)
+            })
+            .await?;
 
         self.call("_finishUpload", [Value::String(property.to_owned()), Value::Array(signed), Value::Bool(multiple)]).await
+    }
+
+    /// Runs `inspect` on the component as it is now, where what needs a Livewire request works,
+    /// such as an upload's `temporary_url()`.
+    pub async fn inspect<T>(&self, inspect: impl FnOnce(C) -> T) -> Result<T> {
+        let livewire = resolve::<crate::Livewire>().await?;
+
+        Ok(livewire.scoped_sync(|| inspect(from_state(self.snapshot.state()).expect("the component should hydrate from its own snapshot"))))
     }
 
     /// Adds a cookie to the requests that follow. PHP: `->withCookie(..)` between steps.
     #[must_use]
     pub fn with_cookie(mut self, name: &str, value: &str) -> Self {
-        let mut cookies = vec![(name.to_owned(), value.to_owned())];
+        let mut cookies: Vec<(String, String)> = Vec::new();
         if let Some(existing) = self.request.header("cookie") {
             cookies.extend(existing.split(';').filter_map(|pair| pair.trim().split_once('=')).map(|(name, value)| (name.to_owned(), value.to_owned())));
         }
+        // Last, so it replaces a cookie of the same name.
+        cookies.push((name.to_owned(), value.to_owned()));
         let headers: Vec<(String, String)> = Vec::new();
         let mut request = crate::session::RequestInfo::fake(&headers, &cookies);
         request.inherit(&self.request);
@@ -247,9 +266,9 @@ impl<C: Component> Testable<C> {
 
     async fn request(mut self, updates: Map<String, Value>, calls: Vec<Call>) -> Result<Self> {
         let livewire = resolve::<crate::Livewire>().await?;
-        let updated =
-            Box::pin(crate::session::with_request(self.request.clone(), Box::pin(livewire.update_as::<C>(&self.encoded, &updates, &calls))))
-                .await?;
+        let update =
+            Box::pin(crate::session::with_request(self.request.clone(), Box::pin(livewire.update_as::<C>(&self.encoded, &updates, &calls))));
+        let updated = if self.eager { crate::nested::eagerly(update).await? } else { update.await? };
 
         self.snapshot = updated.snapshot;
         self.encoded = updated.encoded;

@@ -19,6 +19,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+/// The largest page number, which is also the framework's paginator's.
+pub const MAX_PAGE: u64 = u32::MAX as u64;
+
 /// The current page of each paginated list of a component, by name. A component with one list
 /// uses the name `page`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -38,11 +41,11 @@ impl Paginators {
 
     /// Goes to a page of a named list. Pages start at 1.
     pub fn set_page(&mut self, page: u64, name: &str) {
-        self.0.insert(name.to_owned(), page.max(1));
+        self.0.insert(name.to_owned(), page.clamp(1, MAX_PAGE));
     }
 
     pub fn next_page(&mut self, name: &str) {
-        self.set_page(self.get_page(name) + 1, name);
+        self.set_page(self.get_page(name).saturating_add(1), name);
     }
 
     pub fn previous_page(&mut self, name: &str) {
@@ -75,7 +78,8 @@ pub fn page_number(page: &Value) -> u64 {
     };
 
     match number {
-        Some(number) if number.is_finite() && number >= 1.0 => number as u64,
+        // A page no list can have is not a page.
+        Some(number) if number.is_finite() && number >= 1.0 && number <= MAX_PAGE as f64 => number as u64,
         _ => 1,
     }
 }

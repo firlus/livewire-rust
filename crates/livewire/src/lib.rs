@@ -48,6 +48,8 @@ pub use crate::component::{Component, Context, Errors, unknown_method};
 pub use crate::config::{LivewireConfig, Paths};
 pub use crate::effects::{Effects, effects};
 pub use crate::guard::{
+    S3DoesntSupportMultipleFileUploads,
+    FileNotPreviewable,
     CannotMutateReactiveProp, MissingRouteParameters, ModelableRootHasWireModel,
     CannotUpdateLockedProperty, CorruptComponentPayload, MethodNotFound, PathTooDeep, PayloadTooLarge, TooManyCalls,
     TooManyComponents, TooManyInvalidRequests,
@@ -100,7 +102,28 @@ type Hydrator = fn(Map<String, Value>) -> Result<Box<dyn AnyComponent>>;
 pub struct LivewireServiceProvider {
     components: HashMap<&'static str, Hydrator>,
     pages: Vec<Page>,
+    guards: Vec<Guard>,
+    upload_route: Option<UploadRoute>,
+    update_route: Option<UploadRoute>,
 }
+
+type UploadRoute = Arc<dyn Fn(&mut laravel::routing::Route) + Send + Sync>;
+
+/// Where a component was rendered, for a [persistent guard](LivewireServiceProvider::persist).
+#[derive(Debug, Clone)]
+pub struct Rendered {
+    /// Scheme and host of the page.
+    pub origin: String,
+    /// The page's path, without the leading slash.
+    pub path: String,
+    /// The URI pattern of the page's route, such as `/posts/{post}`; `None` when the component
+    /// was not rendered by a route.
+    pub route: Option<String>,
+    /// The component's name.
+    pub component: String,
+}
+
+type Guard = Arc<dyn Fn(Rendered) -> component::BoxFuture<'static, Result<()>> + Send + Sync>;
 
 /// A full-page component: its path, its type, and how to add its route.
 #[derive(Clone)]
@@ -128,6 +151,52 @@ impl LivewireServiceProvider {
             "two Livewire components are named `{}`",
             C::NAME
         );
+        self
+    }
+
+    /// Adds a check that runs before every update of every component, with where the component
+    /// was rendered. An error it returns answers the request, and the component is not touched.
+    ///
+    /// Upstream re-runs the middleware of the page's route on updates
+    /// (`Livewire::addPersistentMiddleware`). Laravel Rust has no way to run a route's
+    /// middleware outside its route, so here the check is a function of its own; call it from
+    /// the route's middleware too, and both stay in step:
+    ///
+    /// ```ignore
+    /// LivewireServiceProvider::new().persist(|rendered| async move {
+    ///     if rendered.path.starts_with("admin") { ensure_admin().await?; }
+    ///     Ok(())
+    /// })
+    /// ```
+    #[must_use]
+    pub fn persist<F, Fut>(mut self, guard: F) -> Self
+    where
+        F: Fn(Rendered) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        self.guards.push(Arc::new(move |rendered| Box::pin(guard(rendered))));
+        self
+    }
+
+    /// Adds middleware to the update endpoint, which stays in the `web` group.
+    /// Upstream: `Livewire::setUpdateRoute(fn ($handle) => Route::post(..)->middleware(..))`;
+    /// the path is [`LivewireConfig::update_uri`].
+    #[must_use]
+    pub fn update_route(mut self, customise: impl Fn(&mut laravel::routing::Route) + Send + Sync + 'static) -> Self {
+        self.update_route = Some(Arc::new(customise));
+        self
+    }
+
+    /// Chooses the middleware of the upload endpoint, in place of the default of 60 uploads a
+    /// minute per client. The endpoint stays in the `web` group whatever is chosen.
+    /// Upstream: `livewire.temporary_file_upload.middleware`.
+    ///
+    /// ```ignore
+    /// LivewireServiceProvider::new().upload_route(|route| { route.middleware(Throttle::per_minute(5)); })
+    /// ```
+    #[must_use]
+    pub fn upload_route(mut self, customise: impl Fn(&mut laravel::routing::Route) + Send + Sync + 'static) -> Self {
+        self.upload_route = Some(Arc::new(customise));
         self
     }
 
@@ -169,9 +238,12 @@ impl ServiceProvider for LivewireServiceProvider {
         let page_paths: HashMap<std::any::TypeId, String> =
             self.pages.iter().map(|page| (page.component, page.path.clone())).collect();
 
+        let guards = Arc::new(self.guards.clone());
+
         app.singleton(move |app| {
             let components = Arc::clone(&components);
             let pages = page_paths.clone();
+            let guards = Arc::clone(&guards);
 
             async move {
                 let key = app.config().app.key.clone().ok_or_else(|| {
@@ -180,14 +252,31 @@ impl ServiceProvider for LivewireServiceProvider {
 
                 let config = app.config().section::<LivewireConfig>().clone();
 
+                let paths = Paths::new(&config, &key);
+
                 Ok(Livewire {
-                    paths: Paths::new(&config, &key),
                     key: key.into_bytes(),
                     components,
-                    config,
                     debug: app.config().app.debug,
                     checksum_failures: guard::ChecksumFailures::default(),
-                    app: Arc::new(session::AppInfo { url: app.config().app.url.trim_end_matches('/').to_owned(), pages }),
+                    guards,
+                    app: Arc::new(session::AppInfo {
+                        url: app.config().app.url.trim_end_matches('/').to_owned(),
+                        pages,
+                        upload_disk: config.upload_disk.clone(),
+                        upload_remote: {
+                            let filesystems = &app.config().filesystems;
+                            let name = config.upload_disk.as_ref().unwrap_or(&filesystems.default);
+                            matches!(
+                                filesystems.disks.get(name),
+                                Some(laravel::config::filesystems::DiskConfig::S3(_) | laravel::config::filesystems::DiskConfig::LaravelCloud(_))
+                            )
+                        },
+                        preview_extensions: config.upload_preview_extensions.clone(),
+                        preview_path: paths.preview.clone(),
+                    }),
+                    paths,
+                    config,
                 })
             }
         });
@@ -200,13 +289,22 @@ impl ServiceProvider for LivewireServiceProvider {
         let key = app.config().app.key.clone().unwrap_or_default();
         let paths = Paths::new(app.config().section::<LivewireConfig>(), &key);
         let pages = self.pages.clone();
+        let upload_route = self.upload_route.clone().unwrap_or_else(|| {
+            // Upstream's default: `throttle:60,1`.
+            Arc::new(|route: &mut laravel::routing::Route| {
+                route.middleware(laravel::http::middleware::Throttle::per_minute(60));
+            })
+        });
+        let update_route = self.update_route.clone().unwrap_or_else(|| Arc::new(|_: &mut laravel::routing::Route| {}));
         app.routing().web(move |route| {
-            route.post(&paths.update, update);
-            route.post(&paths.upload, uploads::upload);
+            update_route(route.post(&paths.update, update));
+            upload_route(route.post(&paths.upload, uploads::upload));
             route.get(&format!("{}/{{filename}}", paths.preview), uploads::preview);
             route.get(&paths.script, script);
             route.get(&paths.script_min, script_min);
             route.get(&paths.script_map, script_map);
+            route.get(&paths.script_csp_min, script_csp_min);
+            route.get(&paths.script_csp_map, script_csp_map);
             for page in &pages {
                 (page.route)(route, &page.path);
             }
@@ -223,6 +321,7 @@ pub struct Livewire {
     checksum_failures: guard::ChecksumFailures,
     paths: Paths,
     app: Arc<session::AppInfo>,
+    guards: Arc<Vec<Guard>>,
 }
 
 impl Livewire {
@@ -231,9 +330,46 @@ impl Livewire {
         &self.paths
     }
 
+    /// Refuses an update sent to another origin than the component was rendered on, then runs
+    /// the application's persistent guards. Outside a request, as in a test that drives a
+    /// component directly, only the guards run.
+    ///
+    /// Upstream also refuses an update once the route the component was rendered on is gone.
+    /// Laravel Rust does not let a package see the application's routes, so that is left out;
+    /// the route is still recorded in the snapshot for the day it can be checked.
+    async fn check_place(&self, snapshot: &Snapshot) -> Result<()> {
+        let memo = &snapshot.memo;
+        let rendered_on = memo.get("origin").and_then(Value::as_str);
+        let path = memo.get("path").and_then(Value::as_str).unwrap_or_default();
+        let route = memo.get("route").and_then(Value::as_object);
+
+        if let Some(place) = session::place()
+            && rendered_on != Some(place.origin.as_str())
+        {
+            return Err(abort_with(404, "The component was rendered on another origin."));
+        }
+
+        let rendered = Rendered {
+            origin: rendered_on.unwrap_or_default().to_owned(),
+            path: path.to_owned(),
+            route: route.and_then(|route| route.get("uri")).and_then(Value::as_str).map(str::to_owned),
+            component: snapshot.name().to_owned(),
+        };
+        for guard in self.guards.iter() {
+            guard(rendered.clone()).await?;
+        }
+
+        Ok(())
+    }
+
+    /// As [`scoped`](Self::scoped), for code that does not wait.
+    pub(crate) fn scoped_sync<T>(&self, work: impl FnOnce() -> T) -> T {
+        session::with_app_sync(Arc::clone(&self.app), || uploads::with_key_sync(&self.key, work))
+    }
+
     /// Runs the handling of a component with what its code may ask for: the key that signs
     /// upload references and the facts about the application.
-    async fn scoped<F: Future>(&self, future: F) -> F::Output {
+    pub(crate) async fn scoped<F: Future>(&self, future: F) -> F::Output {
         // Boxed: the future of a whole request is large, and nesting it in scopes by value
         // would copy it onto the stack at every level.
         session::with_app(Arc::clone(&self.app), uploads::with_key(&self.key, Box::pin(future))).await
@@ -377,14 +513,28 @@ impl Livewire {
             }))
             .await?;
 
-        let state = uploads::with_key_sync(&self.key, || AnyComponent::state(&component))?;
+        let state = uploads::with_key_sync(&self.key, || {
+            let state = AnyComponent::state(&component)?;
+            readable(C::NAME, from_state::<C>(state.clone()).map(drop))?;
+            Ok::<_, laravel::Error>(state)
+        })?;
         let mut snapshot = Snapshot::new(&id, C::NAME, &state);
         snapshot.memo.insert("children".into(), nested.for_memo(true));
         // The snapshot remembers where it was rendered, so it can't be replayed against
         // another site that happens to share this application.
-        if let Some((origin, path)) = session::place() {
-            snapshot.memo.insert("origin".into(), Value::String(origin));
-            snapshot.memo.insert("path".into(), Value::String(path.trim_start_matches('/').to_owned()));
+        match session::place() {
+            Some(place) => {
+                snapshot.memo.insert("origin".into(), Value::String(place.origin));
+                snapshot.memo.insert("path".into(), Value::String(place.path.trim_start_matches('/').to_owned()));
+                let route = place.route.map_or(Value::Null, |(uri, domain)| json!({ "uri": uri, "domain": domain }));
+                snapshot.memo.insert("route".into(), route);
+            }
+            // Mounted outside a request, as tests do: the application's own address, no route.
+            None => {
+                snapshot.memo.insert("origin".into(), Value::String(self.app.url.clone()));
+                snapshot.memo.insert("path".into(), Value::String(String::new()));
+                snapshot.memo.insert("route".into(), Value::Null);
+            }
         }
         // The client sends a child along with its parent only when the child's snapshot says
         // it has properties the parent keeps up to date.
@@ -525,11 +675,7 @@ impl Livewire {
         calls: &[Call],
     ) -> Result<Updated> {
         let name = snapshot.name().to_owned();
-        if let (Some(rendered_on), Some((origin, _))) = (snapshot.memo.get("origin").and_then(Value::as_str), session::place())
-            && rendered_on != origin
-        {
-            return Err(abort_with(404, "The component was rendered on another origin."));
-        }
+        self.check_place(&snapshot).await?;
         if let Some(max) = self.config.max_calls
             && calls.len() > max
         {
@@ -626,9 +772,13 @@ impl Livewire {
                             // The browser asks where to send a file; the answer is an event
                             // only this component hears.
                             let name = call.params.first().cloned().unwrap_or(Value::Null);
-                            let url = uploads::signed_url(&self.key, &self.paths.upload);
-                            handle.dispatch_self("upload:generatedSignedUrl", json!({ "name": name, "url": url }));
-                            Ok(Value::Null)
+                            if self.app.upload_remote {
+                                self.start_remote_upload(name, &call.params, &handle).await
+                            } else {
+                                let url = uploads::signed_url(&self.key, &self.paths.upload);
+                                handle.dispatch_self("upload:generatedSignedUrl", json!({ "name": name, "url": url }));
+                                Ok(Value::Null)
+                            }
                         }
                         "_finishUpload" => self.finish_upload(&mut *component, &call.params, &handle).await,
                         "_uploadErrored" => upload_errored(&call.params, &handle),
@@ -707,8 +857,9 @@ impl Livewire {
             })
             .await?;
 
-        let mut inner = effects.lock();
         let state = component.state()?;
+        readable(&name, hydrate(state.clone()).map(drop))?;
+        let mut inner = effects.lock();
         let mut next = Snapshot::new(&id, &name, &state);
         next.memo = snapshot.memo;
         next.memo.insert("errors".into(), errors_for_memo(&about_properties(&inner.errors, &state)));
@@ -835,6 +986,31 @@ impl Livewire {
 }
 
 impl Livewire {
+    /// On a bucket, the browser uploads straight to it: it gets a presigned request and the
+    /// signed name the file will have.
+    async fn start_remote_upload(&self, name: Value, params: &[Value], effects: &Effects) -> Result<Value> {
+        use laravel::time::ToSpan as _;
+
+        if params.get(2).and_then(Value::as_bool).unwrap_or(false) {
+            return Err(laravel::Error::new(500, S3DoesntSupportMultipleFileUploads {}));
+        }
+        let info = params.get(1).and_then(|files| files.get(0));
+        let client_name = info.and_then(|info| info.get("name")).and_then(Value::as_str).unwrap_or("file");
+        // The server never sees the contents, so all it knows is the size the browser states.
+        let facts = uploads::Facts { size: info.and_then(|info| info.get("size")).and_then(Value::as_u64).unwrap_or(0), ..uploads::Facts::default() };
+        let filename = uploads::temporary_name(client_name, &facts);
+        let request = uploads::disk()?.temporary_upload_url(&format!("{}/{filename}", uploads::DIRECTORY), 5.minutes()).await?;
+        let headers: Map<String, Value> = request
+            .headers
+            .iter()
+            .filter_map(|(name, value)| Some((name.to_string(), Value::String(value.to_str().ok()?.to_owned()))))
+            .collect();
+        let payload = json!({ "path": uploads::sign_filename(&self.key, &filename), "url": request.url, "headers": headers });
+        effects.dispatch_self("upload:generatedSignedUrlForS3", json!({ "name": name, "payload": payload }));
+
+        Ok(Value::Null)
+    }
+
     /// The browser says its files are stored: the property takes signed references to them.
     /// The client sends the property's name, the signed file names, whether the input takes
     /// several files, and whether to add to the files already there.
@@ -849,6 +1025,26 @@ impl Livewire {
         for signed in signed {
             let filename = signed.as_str().and_then(|signed| uploads::verify_filename(&self.key, signed));
             filenames.push(filename.ok_or_else(|| abort_with(403, "Invalid upload reference."))?);
+        }
+        // A file the browser sent straight to a bucket has only been described by the browser
+        // so far. Look at what is really there, and name it after that.
+        if self.app.upload_remote {
+            let disk = uploads::disk()?;
+            for filename in &mut filenames {
+                let path = format!("{}/{filename}", uploads::DIRECTORY);
+                let size = disk.size(&path).await?;
+                if let Some(refusal) = uploads::too_large(&[size], self.config.upload_max_kilobytes) {
+                    disk.delete(&path).await?;
+                    let parameters = [Value::String(name.clone()), Value::String(refusal.to_string()), Value::Bool(false)];
+                    return upload_errored(&parameters, effects);
+                }
+                let facts = uploads::Facts::of(&disk.get(&path).await?);
+                let checked = uploads::with_facts(filename, &facts);
+                if checked != *filename {
+                    disk.move_to(&path, &format!("{}/{checked}", uploads::DIRECTORY)).await?;
+                    *filename = checked;
+                }
+            }
         }
         let references: Vec<Value> =
             filenames.iter().map(|filename| json!(format!("livewire-file:{}", uploads::sign_filename(&self.key, filename)))).collect();
@@ -893,7 +1089,7 @@ impl Livewire {
             Some(reference) if refers_to(reference) => Value::Null,
             _ => return Ok(Value::Null),
         };
-        laravel::storage::delete(&format!("{}/{filename}", uploads::DIRECTORY)).await?;
+        uploads::disk()?.delete(&format!("{}/{filename}", uploads::DIRECTORY)).await?;
         effects.dispatch_self("upload:removed", json!({ "name": name, "tmpFilename": filename }));
         self.apply_update(component, name, &value).await?;
 
@@ -1159,6 +1355,20 @@ pub async fn script() -> laravel::http::Response {
     ([("content-type", "application/javascript; charset=utf-8")], include_str!("../public/livewire.js")).into_response()
 }
 
+/// The minified client script for pages with a strict Content Security Policy.
+pub async fn script_csp_min() -> laravel::http::Response {
+    use laravel::http::IntoResponse as _;
+
+    ([("content-type", "application/javascript; charset=utf-8")], include_str!("../public/livewire.csp.min.js")).into_response()
+}
+
+/// The source map of the CSP build.
+pub async fn script_csp_map() -> laravel::http::Response {
+    use laravel::http::IntoResponse as _;
+
+    ([("content-type", "application/json; charset=utf-8")], include_str!("../public/livewire.csp.min.js.map")).into_response()
+}
+
 /// The minified client script.
 pub async fn script_min() -> laravel::http::Response {
     use laravel::http::IntoResponse as _;
@@ -1169,12 +1379,16 @@ pub async fn script_min() -> laravel::http::Response {
 /// A location as an absolute URL: one without a scheme is rooted at the application's URL, as
 /// Laravel's `redirect()` helper does.
 pub(crate) fn rooted(location: &str) -> String {
-    if location.contains("://") || location.starts_with("//") {
+    // Left alone, as Laravel's `url()` leaves them. Anything else is a path, so a location
+    // taken from user input can't become `javascript:` or a URL on another site by accident.
+    const ABSOLUTE: [&str; 7] = ["#", "//", "mailto:", "tel:", "sms:", "http://", "https://"];
+    if ABSOLUTE.iter().any(|start| location.starts_with(start)) {
         return location.to_owned();
     }
     let base = session::app().map(|app| app.url.clone()).unwrap_or_default();
+    let path = location.trim_start_matches('/');
 
-    format!("{base}/{}", location.trim_start_matches('/'))
+    if path.is_empty() || path.starts_with('?') { format!("{base}{path}") } else { format!("{base}/{path}") }
 }
 
 /// The path of a full-page component.
@@ -1189,6 +1403,14 @@ pub(crate) fn page_url<C: Component>() -> Result<String> {
     }
 
     Ok(path.clone())
+}
+
+/// Fails now when the state just written could not be read on the next request, which is what
+/// a number that JSON has no way to write (`NaN`, infinity) leads to: it is written as null.
+fn readable(component: &str, read: Result<()>) -> Result<()> {
+    read.map_err(|error| {
+        abort_with(500, format!("The state of `{component}` can't be read back, so its next request would fail: {error}"))
+    })
 }
 
 /// Whether the root element of a component's HTML has a `wire:model` attribute.

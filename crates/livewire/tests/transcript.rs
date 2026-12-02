@@ -57,12 +57,10 @@ fn create() -> Application {
         .with_providers(|providers| {
             providers.add(LivewireServiceProvider::new().component::<CounterHost>());
         })
+        // The oracle was recorded at this address, and a snapshot remembers where it was made.
+        .with_config(|config, _| config.app.url = "http://localhost:8000".to_owned())
         .create()
 }
-
-/// Memo entries PHP writes that this server does not yet: where the component was mounted,
-/// which Livewire uses to re-run route middleware on updates.
-const MEMO_NOT_YET_WRITTEN: [&str; 2] = ["origin", "route"];
 
 /// Whether a key was added by Filament, which is installed in the oracle app, not by Livewire.
 fn from_filament(key: &str) -> bool {
@@ -82,15 +80,16 @@ fn assert_matches(component: &Testable<CounterHost>, snapshot: &livewire::Snapsh
     assert_eq!(Value::Object(snapshot.data.clone()), recorded["state"], "snapshot data after {step}");
 
     // The memo: everything this server writes must be what PHP writes. The id is random, and
-    // the path is where PHP's test harness mounted the component.
+    // the path and route are where PHP's test harness mounted the component: it makes up a
+    // route, where this one mounts without any.
     let expected_memo = without_filament(&recorded["memo"]);
     for (key, value) in &snapshot.memo {
-        if key != "id" && key != "path" {
+        if key != "id" && key != "path" && key != "route" {
             assert_eq!(Some(value), expected_memo.get(key), "memo `{key}` after {step}");
         }
     }
     let missing: Vec<&str> = expected_memo.keys().map(String::as_str).filter(|key| !snapshot.memo.contains_key(*key)).collect();
-    assert_eq!(missing, MEMO_NOT_YET_WRITTEN, "memo entries missing after {step}");
+    assert_eq!(missing, Vec::<&str>::new(), "memo entries missing after {step}");
 
     // The effects, with the HTML compared as text: both sides render the same template.
     if step.is_null() {

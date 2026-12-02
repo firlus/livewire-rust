@@ -7,7 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use laravel::testing::prelude::*;
 use laravel::view::Html;
 use laravel::{Result, abort_with};
-use livewire::testing::{SeesLivewire, Step, test as livewire};
+use livewire::testing::{SeesLivewire, Step, mounting, test as livewire};
 use livewire::{Effects, LivewireServiceProvider, Rule, Rules};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -955,6 +955,155 @@ async fn assert_response_of_calling_method(_app: Application) -> Result<()> {
         .await?
         .assert_returned("bar")
         .assert_returned_where(|data| data == "bar");
+
+    Ok(())
+}
+
+/// PHP: `ValidatesDataWithRulesHasParams`.
+#[derive(Default, Serialize, Deserialize)]
+struct ValidatesDataWithRulesHasParams {
+    foo: Value,
+    bar: Value,
+}
+
+#[livewire::component(name = "validates-data-with-rules-has-params")]
+impl ValidatesDataWithRulesHasParams {
+    pub fn submit(&mut self) -> Result<()> {
+        livewire::validate_with(self, Rules::new().field("foo", "string|min:2"))?;
+
+        Ok(())
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+// upstream: src/Features/SupportTesting/UnitTest.php :: test_it_ignores_rules_with_params
+#[laravel::test(app = create)]
+async fn it_ignores_rules_with_params(_app: Application) -> Result<()> {
+    livewire(ValidatesDataWithRulesHasParams::default())
+        .await?
+        .call("submit", [])
+        .await?
+        .assert_has_error("foo", "min")
+        .assert_has_error("foo", "min:2")
+        .set("foo", "FOO")
+        .await?
+        .assert_has_no_error_rule("foo", "min")
+        .assert_has_no_error_rule("foo", "min:2");
+
+    Ok(())
+}
+
+/// PHP: the anonymous component that reads cookies in `mount`.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadsCookiesInMount {
+    colour_cookie: String,
+    name_cookie: String,
+}
+
+#[livewire::component(name = "reads-cookies-in-mount")]
+impl ReadsCookiesInMount {
+    fn mount(&mut self) {
+        // PHP: `request()->cookie('colour')`.
+        let request = livewire::request().expect("the test runs the component in a request");
+        self.colour_cookie = request.cookie("colour").unwrap_or_default();
+        self.name_cookie = request.cookie("name").unwrap_or_default();
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+// upstream: src/Features/SupportTesting/UnitTest.php :: test_can_set_cookies_for_use_with_testing
+#[laravel::test(app = create)]
+async fn can_set_cookies_for_use_with_testing(_app: Application) -> Result<()> {
+    // PHP: `Livewire::withCookies(['colour' => 'blue'])->withCookie('name', 'Taylor')`.
+    mounting()
+        .cookie("colour", "blue")
+        .cookie("name", "Taylor")
+        .test(ReadsCookiesInMount::default())
+        .await?
+        .assert_set("colourCookie", "blue")
+        .assert_set("nameCookie", "Taylor");
+
+    Ok(())
+}
+
+/// PHP: the anonymous component that reads headers in `mount`.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadsHeadersInMount {
+    colour_header: String,
+    name_header: String,
+}
+
+#[livewire::component(name = "reads-headers-in-mount")]
+impl ReadsHeadersInMount {
+    fn mount(&mut self) {
+        // PHP: `request()->header('colour')`.
+        let request = livewire::request().expect("the test runs the component in a request");
+        self.colour_header = request.header("colour").unwrap_or_default().to_owned();
+        self.name_header = request.header("name").unwrap_or_default().to_owned();
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+// upstream: src/Features/SupportTesting/UnitTest.php :: test_can_set_headers_for_use_with_testing
+#[laravel::test(app = create)]
+async fn can_set_headers_for_use_with_testing(_app: Application) -> Result<()> {
+    // PHP: `Livewire::withHeaders(['colour' => 'blue', 'name' => 'Taylor'])`.
+    mounting()
+        .header("colour", "blue")
+        .header("name", "Taylor")
+        .test(ReadsHeadersInMount::default())
+        .await?
+        .assert_set("colourHeader", "blue")
+        .assert_set("nameHeader", "Taylor");
+
+    Ok(())
+}
+
+/// PHP: the anonymous component that reads cookies in a method.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadsCookiesInMethod {
+    colour_cookie: String,
+    name_cookie: String,
+}
+
+#[livewire::component(name = "reads-cookies-in-method")]
+impl ReadsCookiesInMethod {
+    pub fn set_the_cookies(&mut self) {
+        let request = livewire::request().expect("the test runs the component in a request");
+        self.colour_cookie = request.cookie("colour").unwrap_or_default();
+        self.name_cookie = request.cookie("name").unwrap_or_default();
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+// upstream: src/Features/SupportTesting/UnitTest.php :: test_can_set_cookies_and_use_it_for_testing_subsequent_request
+#[laravel::test(app = create)]
+async fn can_set_cookies_and_use_it_for_testing_subsequent_request(_app: Application) -> Result<()> {
+    mounting()
+        .cookie("colour", "blue")
+        .cookie("name", "Taylor")
+        .test(ReadsCookiesInMethod::default())
+        .await?
+        .assert_set("colourCookie", "")
+        .call("setTheCookies", [])
+        .await?
+        .assert_set("colourCookie", "blue")
+        .assert_set("nameCookie", "Taylor");
 
     Ok(())
 }

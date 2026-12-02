@@ -15,7 +15,7 @@ use laravel::{Result, abort_with, storage};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 
 use crate::{Livewire, session};
 
@@ -24,10 +24,6 @@ pub const DIRECTORY: &str = "livewire-tmp";
 
 /// How long a signed upload or preview URL stays valid, in seconds.
 const URL_LIFETIME: u64 = 5 * 60;
-
-/// File name extensions a temporary upload may be previewed as.
-const PREVIEWABLE: [&str; 9] = ["png", "gif", "bmp", "svg", "wav", "mp4", "mov", "avi", "wmv"];
-const PREVIEWABLE_MORE: [&str; 8] = ["mp3", "m4a", "jpg", "jpeg", "mpga", "webp", "wma", "webm"];
 
 tokio::task_local! {
     /// The application key, while a component is being handled.
@@ -70,9 +66,26 @@ pub(crate) fn verify_filename(key: &[u8], signed: &str) -> Option<String> {
     (safe && verified(key, &format!("upload:{filename}"), token)).then(|| filename.to_owned())
 }
 
-/// A signed, expiring URL for `path`.
+/// The disk temporary uploads wait on.
+pub(crate) fn disk() -> Result<storage::Disk> {
+    match session::app().and_then(|app| app.upload_disk.clone()) {
+        Some(name) => storage::disk(&name),
+        None => storage::default_disk(),
+    }
+}
+
+/// A signed URL for `path` that expires in a few minutes.
 pub(crate) fn signed_url(key: &[u8], path: &str) -> String {
-    let expires = now() + URL_LIFETIME;
+    signed_until(key, path, now() + URL_LIFETIME)
+}
+
+/// A signed URL for `path` that stays the same for up to an hour and is valid for a day, so a
+/// page that renders it again does not make the browser load the file again.
+fn stable_url(key: &[u8], path: &str) -> String {
+    signed_until(key, path, (now() / 3600 + 25) * 3600 - 1)
+}
+
+fn signed_until(key: &[u8], path: &str, expires: u64) -> String {
 
     format!("{path}?expires={expires}&signature={}", signature(key, &format!("{path}|{expires}")))
 }
@@ -221,16 +234,32 @@ impl TemporaryUpload {
         self.client_name().rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase())
     }
 
-    /// The file's extension, in lower case.
+    /// The file's extension, in lower case: the one of its name on the user's computer. The
+    /// file itself is stored as `.bin` whatever it is called, so nothing a user uploads is ever
+    /// served or run as what its name claims.
     pub fn extension(&self) -> Option<String> {
-        self.filename.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase())
+        self.client_extension()
+    }
+
+    /// A random name for the file that stays the same however often it is asked for, with the
+    /// file's extension. [`store`](Self::store) uses it. PHP: `hashName()`.
+    pub fn hash_name(&self) -> String {
+        let random: String = self.filename.chars().take_while(char::is_ascii_alphanumeric).collect();
+        let name = hex::encode(sha2::Sha256::digest(random.as_bytes()));
+
+        match self.extension() {
+            Some(extension) => format!("{}.{extension}", &name[..40]),
+            None => name[..40].to_owned(),
+        }
     }
 
     /// Whether the browser can show a preview of the file.
     pub fn is_previewable(&self) -> bool {
-        self.extension().is_some_and(|extension| {
-            PREVIEWABLE.contains(&extension.as_str()) || PREVIEWABLE_MORE.contains(&extension.as_str())
-        })
+        // Outside a Livewire request, the default list.
+        let allowed = session::app()
+            .map_or_else(|| crate::LivewireConfig::default().upload_preview_extensions, |app| app.preview_extensions.clone());
+
+        self.extension().is_some_and(|extension| allowed.contains(&extension))
     }
 
     /// A short-lived URL the browser can load a preview from.
@@ -240,49 +269,62 @@ impl TemporaryUpload {
     /// Fails for a file type that is not previewable, or outside a Livewire request.
     pub fn temporary_url(&self) -> Result<String> {
         if !self.is_previewable() {
-            return Err(abort_with(500, format!("The file `{}` is not of a type that can be previewed.", self.filename)));
+            let extension = self.extension().unwrap_or_default();
+            return Err(laravel::Error::new(500, crate::guard::FileNotPreviewable { extension }));
         }
         let key = KEY.try_with(Arc::clone).map_err(|_| abort_with(500, "A preview URL needs a Livewire request."))?;
+        let preview = session::app().map(|app| app.preview_path.clone()).unwrap_or_default();
 
-        Ok(signed_url(&key, &format!("{}/{}", session::paths().preview, self.filename)))
+        Ok(stable_url(&key, &format!("{preview}/{}", self.filename)))
     }
 
     pub async fn exists(&self) -> Result<bool> {
-        storage::exists(&self.path()).await
+        disk()?.exists(&self.path()).await
     }
 
     /// The file's size in bytes.
     pub async fn size(&self) -> Result<u64> {
-        storage::size(&self.path()).await
+        disk()?.size(&self.path()).await
     }
 
     pub async fn bytes(&self) -> Result<Vec<u8>> {
-        Ok(storage::get(&self.path()).await?.to_vec())
+        Ok(disk()?.get(&self.path()).await?.to_vec())
     }
 
-    /// Moves the file into `directory` on the default disk under a random name with its
-    /// extension, and returns the new path.
+    /// Copies the file into `directory` on the default disk under its
+    /// [`hash_name`](Self::hash_name), and returns the new path.
     pub async fn store(&self, directory: &str) -> Result<String> {
-        let name = match self.extension() {
-            Some(extension) => format!("{}.{extension}", laravel::str::random(40)),
-            None => laravel::str::random(40),
-        };
-
-        self.store_as(directory, &name).await
+        self.store_as(directory, &self.hash_name()).await
     }
 
-    /// Moves the file into `directory` on the default disk under `name`, and returns the new
+    /// Copies the file into `directory` on the default disk under `name`, and returns the new
     /// path.
     pub async fn store_as(&self, directory: &str, name: &str) -> Result<String> {
-        let destination = format!("{}/{name}", directory.trim_matches('/'));
-        storage::copy(&self.path(), &destination).await?;
+        self.copy_to(&storage::default_disk()?, directory, name).await
+    }
 
-        Ok(destination)
+    /// As [`store`](Self::store), on the disk called `disk`. PHP: `$file->store($dir, $disk)`.
+    pub async fn store_on(&self, disk: &str, directory: &str) -> Result<String> {
+        self.store_as_on(disk, directory, &self.hash_name()).await
+    }
+
+    /// As [`store_as`](Self::store_as), on the disk called `disk`.
+    pub async fn store_as_on(&self, disk: &str, directory: &str, name: &str) -> Result<String> {
+        self.copy_to(&storage::disk(disk)?, directory, name).await
+    }
+
+    async fn copy_to(&self, destination: &storage::Disk, directory: &str, name: &str) -> Result<String> {
+        // `/` and the empty directory are the root of the disk.
+        let directory = directory.trim_matches('/');
+        let path = if directory.is_empty() { name.to_owned() } else { format!("{directory}/{name}") };
+        disk()?.copy_to_disk_as(destination, &self.path(), &path).await?;
+
+        Ok(path)
     }
 
     /// Removes the file from the temporary directory.
     pub async fn delete(&self) -> Result<()> {
-        storage::delete(&self.path()).await
+        disk()?.delete(&self.path()).await
     }
 }
 
@@ -308,7 +350,7 @@ impl<'de> Deserialize<'de> for TemporaryUpload {
 }
 
 /// The name a file is stored under: random, with the original name embedded so it can be shown
-/// later, and the original extension when it is a plain one.
+/// later, and always the extension `.bin`.
 pub(crate) fn temporary_name(client_name: &str, facts: &Facts) -> String {
     // File systems limit names to 255 bytes, and the embedded name takes two per byte.
     let client_name = if client_name.len() > 80 {
@@ -322,13 +364,15 @@ pub(crate) fn temporary_name(client_name: &str, facts: &Facts) -> String {
         client_name.to_owned()
     };
     let client_name = client_name.as_str();
-    let extension = client_name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase())
-        .filter(|extension| !extension.is_empty() && extension.len() <= 10 && extension.chars().all(|c| c.is_ascii_alphanumeric()))
-        .unwrap_or_else(|| "bin".to_owned());
+    format!("{}-meta{}-{}.bin", laravel::str::random(30), encode_name(client_name), facts.encode())
+}
 
-    format!("{}-meta{}-{}.{extension}", laravel::str::random(30), encode_name(client_name), facts.encode())
+/// The name of a stored file with other facts in it.
+pub(crate) fn with_facts(filename: &str, facts: &Facts) -> String {
+    let stem = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
+    let start = stem.rsplit_once('-').map_or(stem, |(start, _)| start);
+
+    format!("{start}-{}.bin", facts.encode())
 }
 
 /// The original name as text that is safe inside a file name.
@@ -344,13 +388,19 @@ fn decode_name(encoded: &str) -> Option<String> {
 pub(crate) async fn clean_up() -> Result<()> {
     use futures_util::TryStreamExt as _;
 
-    let files: Vec<String> = storage::files(DIRECTORY)?.try_collect().await.unwrap_or_default();
+    // A bucket cleans up after itself, with a lifecycle rule.
+    if session::app().is_some_and(|app| app.upload_remote) {
+        return Ok(());
+    }
+
+    let disk = disk()?;
+    let files: Vec<String> = disk.files(DIRECTORY).try_collect().await.unwrap_or_default();
     let day_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(now().saturating_sub(24 * 60 * 60));
     for file in files {
-        if let Ok(Some(modified)) = storage::last_modified(&file).await
+        if let Ok(Some(modified)) = disk.last_modified(&file).await
             && modified < day_ago
         {
-            storage::delete(&file).await?;
+            disk.delete(&file).await?;
         }
     }
 
@@ -360,7 +410,7 @@ pub(crate) async fn clean_up() -> Result<()> {
 /// Stores uploaded bytes as a temporary upload. Tests use it in place of a browser upload.
 pub(crate) async fn store_temporary(client_name: &str, contents: Vec<u8>) -> Result<String> {
     let filename = temporary_name(client_name, &Facts::of(&contents));
-    storage::put(&format!("{DIRECTORY}/{filename}"), contents).await?;
+    disk()?.put(&format!("{DIRECTORY}/{filename}"), contents).await?;
 
     Ok(filename)
 }
@@ -379,6 +429,10 @@ pub async fn upload(
     livewire: laravel::container::Inject<Livewire>,
     Valid(form): Valid<UploadForm>,
 ) -> Result<laravel::http::Response> {
+    Box::pin(livewire.scoped(store_upload(&livewire, form))).await
+}
+
+async fn store_upload(livewire: &Livewire, form: UploadForm) -> Result<laravel::http::Response> {
     use laravel::http::IntoResponse as _;
 
     if !signed_request(&livewire.key, &livewire.paths.upload) {
@@ -397,7 +451,7 @@ pub async fn upload(
     for file in &form.files {
         let contents = file.bytes().await.map_err(|error| abort_with(500, format!("An upload can't be read: {error}")))?;
         let filename = temporary_name(file.client_name(), &Facts::of(&contents));
-        file.store_as(DIRECTORY, filename.clone()).await?;
+        disk()?.put(&format!("{DIRECTORY}/{filename}"), contents).await?;
         paths.push(sign_filename(&livewire.key, &filename));
     }
 
@@ -421,10 +475,22 @@ pub(crate) fn too_large(sizes: &[u64], max_kilobytes: Option<u64>) -> Option<Val
     (!errors.is_empty()).then(|| json!({ "message": "The given data was invalid.", "errors": errors, "rules": rules }))
 }
 
-/// `GET /livewire/preview-file/{filename}`: serves a temporary upload to a signed request.
+/// `GET /livewire/preview-file/{filename}`: serves a temporary upload to a signed request, as
+/// the type its name on the user's computer says, and answers 304 to a browser that has it.
 pub async fn preview(
     livewire: laravel::container::Inject<Livewire>,
     laravel::routing::Params(filename): laravel::routing::Params<String>,
+    request: laravel::http::Request,
+) -> Result<laravel::http::Response> {
+    let since = request.header("if-modified-since").and_then(|since| httpdate::parse_http_date(since).ok());
+
+    Box::pin(livewire.scoped(serve_preview(&livewire, filename, since))).await
+}
+
+async fn serve_preview(
+    livewire: &Livewire,
+    filename: String,
+    since: Option<std::time::SystemTime>,
 ) -> Result<laravel::http::Response> {
     use laravel::http::IntoResponse as _;
 
@@ -432,6 +498,46 @@ pub async fn preview(
     if !safe || !signed_request(&livewire.key, &format!("{}/{filename}", livewire.paths.preview)) {
         return Err(laravel::abort(401));
     }
+    let upload = TemporaryUpload { filename };
+    if !upload.is_previewable() {
+        return Err(laravel::abort(404));
+    }
 
-    Ok(storage::response(&format!("{DIRECTORY}/{filename}"))?.into_response())
+    let disk = disk()?;
+    let modified = disk.last_modified(&upload.path()).await?.unwrap_or(std::time::UNIX_EPOCH);
+    let unchanged = since
+        // HTTP dates have no fractions of a second.
+        .is_some_and(|since| modified.duration_since(since).map_or(true, |newer| newer.as_secs() == 0));
+    let headers = [
+        ("content-type", content_type(&upload.extension().unwrap_or_default()).to_owned()),
+        ("last-modified", httpdate::fmt_http_date(modified)),
+        ("x-content-type-options", "nosniff".to_owned()),
+    ];
+    if unchanged {
+        return Ok((laravel::http::StatusCode::NOT_MODIFIED, headers).into_response());
+    }
+
+    Ok((headers, disk.get(&upload.path()).await?.to_vec()).into_response())
+}
+
+/// The media type of a previewable extension.
+fn content_type(extension: &str) -> &'static str {
+    match extension {
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "wav" => "audio/wav",
+        "mp3" | "mpga" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wma" => "audio/x-ms-wma",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "avi" => "video/x-msvideo",
+        "wmv" => "video/x-ms-wmv",
+        "webm" => "video/webm",
+        _ => "application/octet-stream",
+    }
 }

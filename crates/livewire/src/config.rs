@@ -32,6 +32,12 @@ pub struct LivewireConfig {
     /// The largest file the upload endpoint accepts, in kilobytes; `None` for no limit of
     /// Livewire's own. Upstream: the `max:12288` of `livewire.temporary_file_upload.rules`.
     pub upload_max_kilobytes: Option<u64>,
+    /// The disk temporary uploads wait on; `None` is the default disk.
+    /// Upstream: `livewire.temporary_file_upload.disk`.
+    pub upload_disk: Option<String>,
+    /// The file name extensions a temporary upload may be previewed as.
+    /// Upstream: `livewire.temporary_file_upload.preview_mimes`.
+    pub upload_preview_extensions: Vec<String>,
     /// Whether each upload also removes temporary files older than a day.
     /// Upstream: `livewire.temporary_file_upload.cleanup`.
     pub upload_cleanup: bool,
@@ -58,6 +64,12 @@ impl Default for LivewireConfig {
             render_on_redirect: false,
             upload_max_kilobytes: Some(12 * 1024),
             upload_cleanup: true,
+            upload_disk: None,
+            upload_preview_extensions: [
+                "png", "gif", "bmp", "svg", "wav", "mp4", "mov", "avi", "wmv", "mp3", "m4a", "jpg", "jpeg", "mpga", "webp", "wma", "webm",
+            ]
+            .map(str::to_owned)
+            .into(),
             endpoint_prefix: None,
             hash_endpoint_prefix: false,
             update_uri: None,
@@ -80,25 +92,32 @@ pub struct Paths {
     pub script: String,
     /// The minified client script.
     pub script_min: String,
+    /// The minified client script for pages with a strict Content Security Policy.
+    pub script_csp_min: String,
+    /// The source map of the CSP build.
+    pub script_csp_map: String,
     /// The client script's source map.
     pub script_map: String,
 }
 
 impl Paths {
     pub(crate) fn new(config: &LivewireConfig, key: &str) -> Self {
+        // A path without the slashes and spaces around it.
+        let clean = |path: &str| path.trim_matches(|character: char| character == '/' || character.is_whitespace()).to_owned();
         let prefix = match &config.endpoint_prefix {
-            Some(prefix) => format!("/{}", prefix.trim_matches('/')),
-            None if config.hash_endpoint_prefix => {
+            // An empty prefix would put the endpoints at `//update`, which is another host.
+            Some(prefix) if !clean(prefix).is_empty() => format!("/{}", clean(prefix)),
+            _ if config.hash_endpoint_prefix => {
                 use sha2::{Digest, Sha256};
 
                 let hash = hex::encode(Sha256::digest(format!("{key}livewire-endpoint")));
                 format!("/livewire-{}", &hash[..8])
             }
-            None => "/livewire".to_owned(),
+            _ => "/livewire".to_owned(),
         };
         let update = match &config.update_uri {
-            Some(update) => format!("/{}", update.trim_matches('/')),
-            None => format!("{prefix}/update"),
+            Some(update) if !clean(update).is_empty() => format!("/{}", clean(update)),
+            _ => format!("{prefix}/update"),
         };
 
         Self {
@@ -107,6 +126,8 @@ impl Paths {
             preview: format!("{prefix}/preview-file"),
             script: format!("{prefix}/livewire.js"),
             script_min: format!("{prefix}/livewire.min.js"),
+            script_csp_min: format!("{prefix}/livewire.csp.min.js"),
+            script_csp_map: format!("{prefix}/livewire.csp.min.js.map"),
             script_map: format!("{prefix}/livewire.min.js.map"),
             prefix,
         }
