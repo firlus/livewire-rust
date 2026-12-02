@@ -324,6 +324,7 @@ fn check(state: &Map<String, Value>, rules: &Rules, only: Option<&str>) -> Resul
             continue;
         }
         let numeric = field_rules.iter().any(|rule| matches!(rule.kind, Kind::Integer | Kind::Numeric));
+        let nullable = field_rules.iter().any(|rule| matches!(rule.kind, Kind::Nullable));
 
         for path in expand(&state, pattern) {
             // Validating one path of a wildcard pattern leaves its siblings alone.
@@ -334,7 +335,7 @@ fn check(state: &Map<String, Value>, rules: &Rules, only: Option<&str>) -> Resul
             outcome.checked.push(path.clone());
 
             for rule in field_rules {
-                let Some(default) = failure(rule, value, &state, &path, numeric) else { continue };
+                let Some(default) = failure(rule, value, &state, &path, numeric, nullable) else { continue };
                 let attribute = rules.attributes.get(pattern).or_else(|| rules.attributes.get(&path)).cloned();
                 let attribute = attribute.unwrap_or_else(|| attribute_name(&path));
                 let message = rules
@@ -361,8 +362,26 @@ fn check(state: &Map<String, Value>, rules: &Rules, only: Option<&str>) -> Resul
 }
 
 /// The message for a broken rule, or `None` when the value passes.
-fn failure(rule: &Rule, value: Option<&Value>, state: &Value, path: &str, numeric: bool) -> Option<String> {
+fn failure(
+    rule: &Rule,
+    value: Option<&Value>,
+    state: &Value,
+    path: &str,
+    numeric: bool,
+    nullable: bool,
+) -> Option<String> {
     let empty = is_empty(value);
+    // As in Laravel, rules other than the `required` family don't run on a missing field or
+    // blank text, nor on null when the field is `nullable`. A null that is not allowed does
+    // run them, and fails the ones about type and size.
+    let skipped = match value {
+        None => true,
+        Some(Value::String(text)) => text.trim().is_empty(),
+        Some(Value::Null) => nullable,
+        Some(_) => false,
+    };
+    let null = Value::Null;
+    let present = value.unwrap_or(&null);
     match &rule.kind {
         Kind::Required => empty.then(|| "The :attribute field is required.".to_owned()),
         Kind::RequiredIf(other, expected) => {
@@ -372,35 +391,34 @@ fn failure(rule: &Rule, value: Option<&Value>, state: &Value, path: &str, numeri
                 format!("The :attribute field is required when {} is {}.", attribute_name(other), display(expected))
             })
         }
-        // Other rules only look at values that are there.
-        _ if empty => None,
+        _ if skipped => None,
         Kind::Nullable => None,
-        Kind::String => (!value?.is_string()).then(|| "The :attribute field must be a string.".to_owned()),
-        Kind::Array => (!value?.is_array() && !value?.is_object()).then(|| "The :attribute field must be an array.".to_owned()),
+        Kind::String => (!present.is_string()).then(|| "The :attribute field must be a string.".to_owned()),
+        Kind::Array => (!present.is_array() && !present.is_object()).then(|| "The :attribute field must be an array.".to_owned()),
         Kind::Integer => {
-            let whole = match value? {
+            let whole = match present {
                 Value::Number(number) => number.is_i64() || number.is_u64(),
                 Value::String(text) => text.trim().parse::<i64>().is_ok(),
                 _ => false,
             };
             (!whole).then(|| "The :attribute field must be an integer.".to_owned())
         }
-        Kind::Numeric => number_of(value?).is_none().then(|| "The :attribute field must be a number.".to_owned()),
+        Kind::Numeric => number_of(present).is_none().then(|| "The :attribute field must be a number.".to_owned()),
         Kind::Boolean => {
-            let boolean = matches!(value?, Value::Bool(_))
-                || matches!(value?, Value::Number(number) if number.as_i64().is_some_and(|number| number == 0 || number == 1))
-                || matches!(value?, Value::String(text) if text == "0" || text == "1");
+            let boolean = matches!(present, Value::Bool(_))
+                || matches!(present, Value::Number(number) if number.as_i64().is_some_and(|number| number == 0 || number == 1))
+                || matches!(present, Value::String(text) if text == "0" || text == "1");
             (!boolean).then(|| "The :attribute field must be true or false.".to_owned())
         }
         Kind::Email => {
-            let valid = value?.as_str().is_some_and(|text| {
+            let valid = present.as_str().is_some_and(|text| {
                 let (local, domain) = text.split_once('@').unwrap_or(("", ""));
                 !local.is_empty() && !domain.is_empty() && !domain.starts_with('.') && !text.contains(char::is_whitespace)
             });
             (!valid).then(|| "The :attribute field must be a valid email address.".to_owned())
         }
         Kind::Min(min) => {
-            let value = value?;
+            let value = present;
             (size(value, numeric) < *min).then(|| match unit(value, numeric) {
                 Unit::Number => format!("The :attribute field must be at least {}.", plain(*min)),
                 Unit::Items => format!("The :attribute field must have at least {} items.", plain(*min)),
@@ -408,7 +426,7 @@ fn failure(rule: &Rule, value: Option<&Value>, state: &Value, path: &str, numeri
             })
         }
         Kind::Max(max) => {
-            let value = value?;
+            let value = present;
             (size(value, numeric) > *max).then(|| match unit(value, numeric) {
                 Unit::Number => format!("The :attribute field must not be greater than {}.", plain(*max)),
                 Unit::Items => format!("The :attribute field must not have more than {} items.", plain(*max)),
@@ -420,10 +438,10 @@ fn failure(rule: &Rule, value: Option<&Value>, state: &Value, path: &str, numeri
             (!same).then(|| format!("The :attribute field must match {}.", attribute_name(other)))
         }
         Kind::In(allowed) => {
-            let found = allowed.iter().any(|allowed| display(value.unwrap_or(&Value::Null)) == *allowed);
+            let found = allowed.iter().any(|allowed| display(present) == *allowed);
             (!found).then(|| "The selected :attribute is invalid.".to_owned())
         }
-        Kind::Custom(passes, message) => (!passes(value?)).then(|| message.clone()),
+        Kind::Custom(passes, message) => (!passes(present)).then(|| message.clone()),
     }
 }
 
