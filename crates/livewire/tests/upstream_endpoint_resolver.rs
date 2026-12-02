@@ -62,7 +62,7 @@ async fn script_path_uses_prefix(app: Application) {
     let tag = app.get("/page").await.text();
     let prefix = attribute(&tag, "data-module-url");
 
-    assert_eq!(prefix, "/vendor/livewire");
+    assert_eq!(prefix, "/livewire");
     assert_eq!(attribute(&tag, "src"), format!("{prefix}/livewire.js"));
 
     app.get(format!("{prefix}/livewire.js")).await.assert_ok();

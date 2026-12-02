@@ -45,15 +45,16 @@ use serde_json::{Map, Value, json};
 
 use crate::component::{AnyComponent, ValidationFailed, from_state, set_path};
 pub use crate::component::{Component, Context, Errors, unknown_method};
-pub use crate::config::LivewireConfig;
+pub use crate::config::{LivewireConfig, Paths};
 pub use crate::effects::{Effects, effects};
 pub use crate::guard::{
+    CannotMutateReactiveProp, MissingRouteParameters, ModelableRootHasWireModel,
     CannotUpdateLockedProperty, CorruptComponentPayload, MethodNotFound, PathTooDeep, PayloadTooLarge, TooManyCalls,
     TooManyComponents, TooManyInvalidRequests,
 };
 pub use crate::pagination::Paginators;
 pub use crate::props::{all, except, fill, only, pull, pull_all, reset, reset_all, reset_except};
-pub use crate::session::session;
+pub use crate::session::{RequestInfo, request, session};
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
 pub use crate::uploads::TemporaryUpload;
 pub use crate::url::{Url, parse_query};
@@ -88,7 +89,8 @@ pub use livewire_rust_macros::component;
 /// The deepest property path accepted whatever the configuration says.
 const HARD_MAX_NESTING_DEPTH: usize = 64;
 
-/// Where the client posts updates. Any path works: the client reads it from the script tag.
+/// Where the client posts updates unless the configuration says otherwise; see
+/// [`LivewireConfig`] and [`Livewire::paths`].
 pub const UPDATE_URI: &str = "/livewire/update";
 
 type Hydrator = fn(Map<String, Value>) -> Result<Box<dyn AnyComponent>>;
@@ -97,6 +99,15 @@ type Hydrator = fn(Map<String, Value>) -> Result<Box<dyn AnyComponent>>;
 #[derive(Default)]
 pub struct LivewireServiceProvider {
     components: HashMap<&'static str, Hydrator>,
+    pages: Vec<Page>,
+}
+
+/// A full-page component: its path, its type, and how to add its route.
+#[derive(Clone)]
+struct Page {
+    path: String,
+    component: std::any::TypeId,
+    route: fn(&mut laravel::routing::Router, &str),
 }
 
 impl LivewireServiceProvider {
@@ -119,6 +130,33 @@ impl LivewireServiceProvider {
         );
         self
     }
+
+    /// Serves a component as a page of its own at `path`, and registers it.
+    /// PHP: `Route::livewire('/dashboard', Dashboard::class)`.
+    ///
+    /// The page is the component inside a minimal HTML document with Livewire's script. A method
+    /// can redirect to it with [`Effects::redirect_to`].
+    #[must_use]
+    pub fn page<C: Component + Default>(mut self, path: &str) -> Self {
+        if !self.components.contains_key(C::NAME) {
+            self = self.component::<C>();
+        }
+        self.pages.push(Page {
+            path: path.to_owned(),
+            component: std::any::TypeId::of::<C>(),
+            route: |route, path| {
+                route.get(path, async || -> Result<Html> {
+                    let component = mount(C::default()).await?;
+                    let scripts = scripts()?;
+
+                    Ok(Html::raw(format!(
+                        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>{component}{scripts}</body></html>"
+                    )))
+                });
+            },
+        });
+        self
+    }
 }
 
 impl ServiceProvider for LivewireServiceProvider {
@@ -128,21 +166,28 @@ impl ServiceProvider for LivewireServiceProvider {
 
     fn register(&self, app: &mut Registrar) {
         let components = Arc::new(self.components.clone());
+        let page_paths: HashMap<std::any::TypeId, String> =
+            self.pages.iter().map(|page| (page.component, page.path.clone())).collect();
 
         app.singleton(move |app| {
             let components = Arc::clone(&components);
+            let pages = page_paths.clone();
 
             async move {
                 let key = app.config().app.key.clone().ok_or_else(|| {
                     abort_with(500, "Livewire signs component state with the application key; set `APP_KEY`.")
                 })?;
 
+                let config = app.config().section::<LivewireConfig>().clone();
+
                 Ok(Livewire {
+                    paths: Paths::new(&config, &key),
                     key: key.into_bytes(),
                     components,
-                    config: app.config().section::<LivewireConfig>().clone(),
+                    config,
                     debug: app.config().app.debug,
                     checksum_failures: guard::ChecksumFailures::default(),
+                    app: Arc::new(session::AppInfo { url: app.config().app.url.trim_end_matches('/').to_owned(), pages }),
                 })
             }
         });
@@ -151,10 +196,20 @@ impl ServiceProvider for LivewireServiceProvider {
             web.append(session::share_session);
         });
         app.routing().assets("livewire", laravel::embed!("public"));
-        app.routing().web(|route| {
-            route.post(UPDATE_URI, update);
-            route.post(uploads::UPLOAD_URI, uploads::upload);
-            route.get(&format!("{}/{{filename}}", uploads::PREVIEW_URI), uploads::preview);
+        // The configuration is final here, so the routes can follow it.
+        let key = app.config().app.key.clone().unwrap_or_default();
+        let paths = Paths::new(app.config().section::<LivewireConfig>(), &key);
+        let pages = self.pages.clone();
+        app.routing().web(move |route| {
+            route.post(&paths.update, update);
+            route.post(&paths.upload, uploads::upload);
+            route.get(&format!("{}/{{filename}}", paths.preview), uploads::preview);
+            route.get(&paths.script, script);
+            route.get(&paths.script_min, script_min);
+            route.get(&paths.script_map, script_map);
+            for page in &pages {
+                (page.route)(route, &page.path);
+            }
         });
     }
 }
@@ -166,6 +221,23 @@ pub struct Livewire {
     config: LivewireConfig,
     debug: bool,
     checksum_failures: guard::ChecksumFailures,
+    paths: Paths,
+    app: Arc<session::AppInfo>,
+}
+
+impl Livewire {
+    /// Where this application's Livewire endpoints are.
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    /// Runs the handling of a component with what its code may ask for: the key that signs
+    /// upload references and the facts about the application.
+    async fn scoped<F: Future>(&self, future: F) -> F::Output {
+        // Boxed: the future of a whole request is large, and nesting it in scopes by value
+        // would copy it onto the stack at every level.
+        session::with_app(Arc::clone(&self.app), uploads::with_key(&self.key, Box::pin(future))).await
+    }
 }
 
 /// How to mount a component.
@@ -174,12 +246,27 @@ pub(crate) struct Mount {
     pub(crate) query: Map<String, Value>,
     /// The key that tells the component apart from its siblings, when it is a child.
     pub(crate) key: Option<String>,
-    pub(crate) loading: nested::Loading,
+    /// Whether to load when scrolled into view; `None` leaves it to the component.
+    pub(crate) lazy: Option<bool>,
+    /// Whether to load right after the page; `None` leaves it to the component.
+    pub(crate) defer: Option<bool>,
+    /// The parent's property bound to the child's modelable one, and the directive that binds it.
+    pub(crate) model: Option<(String, String)>,
 }
 
 impl Default for Mount {
     fn default() -> Self {
-        Self { query: Map::new(), key: None, loading: nested::Loading::Now }
+        Self { query: Map::new(), key: None, lazy: None, defer: None, model: None }
+    }
+}
+
+impl Mount {
+    pub(crate) fn loading(loading: nested::Loading) -> Self {
+        match loading {
+            nested::Loading::Now => Self::default(),
+            nested::Loading::Lazy => Self { lazy: Some(true), ..Self::default() },
+            nested::Loading::Deferred => Self { defer: Some(true), ..Self::default() },
+        }
     }
 }
 
@@ -245,9 +332,22 @@ impl Livewire {
         let effects = Effects::new(&id, Errors::new());
         effects.lock().render_on_redirect = self.config.render_on_redirect;
         let nested = nested::Nested::new(self, None);
-        let lazy = options.loading != nested::Loading::Now;
+        let loading = if nested::eager() {
+            nested::Loading::Now
+        } else if options.lazy.unwrap_or(C::LAZY) {
+            nested::Loading::Lazy
+        } else if options.defer.unwrap_or(C::DEFER) {
+            nested::Loading::Deferred
+        } else {
+            nested::Loading::Now
+        };
+        let lazy = loading != nested::Loading::Now;
+        // A parent's property bound to this component's modelable one.
+        let binding = options.model.as_ref().and_then(|(outer, directive)| {
+            C::MODELABLE.first().map(|inner| (outer.clone(), (*inner).to_owned(), directive.clone()))
+        });
 
-        let html = uploads::with_key(&self.key, effects.scope(async {
+        let html = self.scoped(effects.scope(async {
                 if lazy {
                     // A component that loads later only shows its placeholder for now; `mount`
                     // and the first render wait for the client to ask.
@@ -285,6 +385,15 @@ impl Livewire {
         if let Some((origin, path)) = session::place() {
             snapshot.memo.insert("origin".into(), Value::String(origin));
             snapshot.memo.insert("path".into(), Value::String(path.trim_start_matches('/').to_owned()));
+        }
+        // The client sends a child along with its parent only when the child's snapshot says
+        // it has properties the parent keeps up to date.
+        if options.key.is_some() && !C::REACTIVE.is_empty() {
+            snapshot.memo.insert("props".into(), json!(C::REACTIVE));
+        }
+        if let Some((outer, inner, directive)) = &binding {
+            snapshot.memo.insert("bindings".into(), json!({ outer: inner }));
+            snapshot.memo.insert("bindingsDirectives".into(), json!({ outer: directive }));
         }
         let mut sent = Map::new();
         if lazy {
@@ -324,10 +433,18 @@ impl Livewire {
         if let Some(key) = &options.key {
             attributes.push(("wire:key", key));
         }
-        match options.loading {
+        match loading {
             nested::Loading::Now => {}
             nested::Loading::Lazy => attributes.push(("x-intersect", "$wire.__lazyLoad()")),
             nested::Loading::Deferred => attributes.push(("x-init", "$wire.__lazyLoad()")),
+        }
+        let bound = binding.as_ref().map(|(outer, inner, directive)| (directive.clone(), format!("$parent.{outer}"), format!("$wire.{inner}")));
+        if let Some((directive, parent, own)) = &bound {
+            if !lazy && root_has_wire_model(&html) {
+                return Err(laravel::Error::new(500, ModelableRootHasWireModel { component: C::NAME.to_owned() }));
+            }
+            attributes.push((directive.as_str(), parent.as_str()));
+            attributes.push(("x-modelable", own.as_str()));
         }
         let html = with_root_attributes(&html, &attributes)?;
 
@@ -397,7 +514,7 @@ impl Livewire {
         updates: &Map<String, Value>,
         calls: &[Call],
     ) -> Result<Updated> {
-        uploads::with_key(&self.key, self.update_component(snapshot, hydrate, updates, calls)).await
+        Box::pin(self.scoped(self.update_component(snapshot, hydrate, updates, calls))).await
     }
 
     async fn update_component(
@@ -432,12 +549,16 @@ impl Livewire {
         let mut passed = Vec::new();
         if let Some(from_parent) = nested::passed_to(&id) {
             let mut state = component.state()?;
-            for property in component.reactive() {
-                if let Some(new) = from_parent.get(*property)
-                    && state.get(*property) != Some(new)
+            // Besides the reactive properties, the one a parent bound with `wire:model`.
+            let bound = snapshot.memo.get("bindings").and_then(Value::as_object);
+            let bound = bound.into_iter().flat_map(|bindings| bindings.values()).filter_map(Value::as_str);
+            let kept: Vec<String> = component.reactive().iter().map(|property| (*property).to_owned()).chain(bound.map(str::to_owned)).collect();
+            for property in &kept {
+                if let Some(new) = from_parent.get(property)
+                    && state.get(property) != Some(new)
                 {
-                    let old = state.insert((*property).to_owned(), new.clone()).unwrap_or(Value::Null);
-                    passed.push(((*property).to_owned(), old, new.clone()));
+                    let old = state.insert(property.clone(), new.clone()).unwrap_or(Value::Null);
+                    passed.push((property.clone(), old, new.clone()));
                 }
             }
             if !passed.is_empty() {
@@ -445,13 +566,24 @@ impl Livewire {
             }
         }
 
+        // What a child's reactive properties hold once the parent has had its say. The child
+        // itself must leave them alone.
+        let was_lazy = snapshot.memo.contains_key("lazyLoaded");
+        let guarded: Vec<(&str, Value)> = if snapshot.memo.contains_key("props") {
+            let state = component.state()?;
+            component.reactive().iter().map(|property| (*property, state.get(*property).cloned().unwrap_or(Value::Null))).collect()
+        } else {
+            Vec::new()
+        };
+
         let (html, returns) = effects
             .scope(async {
-                component.boot().await?;
+                // A lazy component that has not loaded runs these when it does.
                 if !waiting_to_load {
+                    component.boot().await?;
                     component.hydrate().await?;
+                    component.booted().await?;
                 }
-                component.booted().await?;
 
                 // `updating` sees the value the property had, `updated` the one it has now.
                 for (property, old, new) in &passed {
@@ -494,18 +626,22 @@ impl Livewire {
                             // The browser asks where to send a file; the answer is an event
                             // only this component hears.
                             let name = call.params.first().cloned().unwrap_or(Value::Null);
-                            let url = uploads::signed_url(&self.key, uploads::UPLOAD_URI);
+                            let url = uploads::signed_url(&self.key, &self.paths.upload);
                             handle.dispatch_self("upload:generatedSignedUrl", json!({ "name": name, "url": url }));
                             Ok(Value::Null)
                         }
                         "_finishUpload" => self.finish_upload(&mut *component, &call.params, &handle).await,
                         "_uploadErrored" => upload_errored(&call.params, &handle),
                         "_removeUpload" => self.remove_upload(&mut *component, &call.params, &handle).await,
+                        // Only a component that was mounted lazily has this method.
+                        "__lazyLoad" if !was_lazy => Err(unknown_method(&name, "__lazyLoad")),
                         "__lazyLoad" => {
                             // The first call mounts the component; a repeated one changes nothing.
                             if waiting_to_load {
                                 waiting_to_load = false;
+                                component.boot().await?;
                                 component.mount().await?;
+                                component.booted().await?;
                             }
                             Ok(Value::Null)
                         }
@@ -542,9 +678,30 @@ impl Livewire {
                     let context = Context { id: &id, errors: &errors, nested: Some(&nested) };
                     let html = component.render(&context).await?.to_string();
                     component.rendered().await?;
-                    Some(with_root_attributes(&html, &[("wire:id", &id), ("wire:name", &name)])?)
+                    let mut attributes = vec![("wire:id", id.clone()), ("wire:name", name.clone())];
+                    // A bound child keeps the directives that tie it to its parent.
+                    if let Some((outer, inner)) = snapshot.memo.get("bindings").and_then(Value::as_object).and_then(|bindings| bindings.iter().next()) {
+                        if root_has_wire_model(&html) {
+                            return Err(laravel::Error::new(500, ModelableRootHasWireModel { component: name.clone() }));
+                        }
+                        let directive = snapshot.memo.get("bindingsDirectives").and_then(|directives| directives.get(outer)).and_then(Value::as_str).unwrap_or("wire:model");
+                        attributes.push((directive, format!("$parent.{outer}")));
+                        attributes.push(("x-modelable", format!("$wire.{}", inner.as_str().unwrap_or_default())));
+                    }
+                    let attributes: Vec<(&str, &str)> = attributes.iter().map(|(name, value)| (*name, value.as_str())).collect();
+                    Some(with_root_attributes(&html, &attributes)?)
                 };
                 component.dehydrate().await?;
+
+                let state = component.state()?;
+                for (property, value) in &guarded {
+                    if state.get(*property) != Some(value) {
+                        return Err(laravel::Error::new(
+                            500,
+                            CannotMutateReactiveProp { component: name.clone(), property: (*property).to_owned() },
+                        ));
+                    }
+                }
 
                 Ok((html, returns))
             })
@@ -556,8 +713,10 @@ impl Livewire {
         next.memo = snapshot.memo;
         next.memo.insert("errors".into(), errors_for_memo(&about_properties(&inner.errors, &state)));
         next.memo.insert("children".into(), nested.for_memo(html.is_some() && !inner.skip_render));
+        // Any request loads a lazy component: one that was changed before its placeholder
+        // came into view has rendered, and does not mount afterwards.
         if next.memo.contains_key("lazyLoaded") {
-            next.memo.insert("lazyLoaded".into(), Value::Bool(!waiting_to_load));
+            next.memo.insert("lazyLoaded".into(), Value::Bool(true));
         }
 
         let mut sent = Map::new();
@@ -852,7 +1011,7 @@ pub async fn response<C: Component>(component: C) -> Result<laravel::http::Respo
 /// As [`mount`].
 pub async fn mount_lazy<C: Component>(component: C) -> Result<Html> {
     let livewire = resolve::<Livewire>().await?;
-    let options = Mount { loading: nested::Loading::Lazy, ..Mount::default() };
+    let options = Mount::loading(nested::Loading::Lazy);
 
     Ok(Html::raw(livewire.mount(component, options).await?.html))
 }
@@ -864,7 +1023,7 @@ pub async fn mount_lazy<C: Component>(component: C) -> Result<Html> {
 /// As [`mount`].
 pub async fn mount_deferred<C: Component>(component: C) -> Result<Html> {
     let livewire = resolve::<Livewire>().await?;
-    let options = Mount { loading: nested::Loading::Deferred, ..Mount::default() };
+    let options = Mount::loading(nested::Loading::Deferred);
 
     Ok(Html::raw(livewire.mount(component, options).await?.html))
 }
@@ -878,9 +1037,14 @@ pub async fn mount_deferred<C: Component>(component: C) -> Result<Html> {
 pub fn scripts() -> Result<Html> {
     let token = laravel::session::csrf_token()?;
 
+    let paths = session::paths();
+
     Ok(Html::raw(format!(
-        r#"<script src="/vendor/livewire/livewire.js" data-csrf="{}" data-update-uri="{UPDATE_URI}" data-module-url="/vendor/livewire" data-navigate-once="true"></script>"#,
-        escape(&token)
+        r#"<script src="{}" data-csrf="{}" data-update-uri="{}" data-module-url="{}" data-navigate-once="true"></script>"#,
+        escape(&paths.script),
+        escape(&token),
+        escape(&paths.update),
+        escape(&paths.prefix),
     )))
 }
 
@@ -982,6 +1146,64 @@ pub async fn update(livewire: laravel::container::Inject<Livewire>, request: lar
         Ok(Json(json!({ "components": components, "assets": [] })))
     })
     .await
+}
+
+/// The client script, under the application's endpoint prefix.
+pub async fn script() -> laravel::http::Response {
+    use laravel::http::IntoResponse as _;
+
+    ([("content-type", "application/javascript; charset=utf-8")], include_str!("../public/livewire.js")).into_response()
+}
+
+/// The minified client script.
+pub async fn script_min() -> laravel::http::Response {
+    use laravel::http::IntoResponse as _;
+
+    ([("content-type", "application/javascript; charset=utf-8")], include_str!("../public/livewire.min.js")).into_response()
+}
+
+/// A location as an absolute URL: one without a scheme is rooted at the application's URL, as
+/// Laravel's `redirect()` helper does.
+pub(crate) fn rooted(location: &str) -> String {
+    if location.contains("://") || location.starts_with("//") {
+        return location.to_owned();
+    }
+    let base = session::app().map(|app| app.url.clone()).unwrap_or_default();
+
+    format!("{base}/{}", location.trim_start_matches('/'))
+}
+
+/// The path of a full-page component.
+pub(crate) fn page_url<C: Component>() -> Result<String> {
+    let app = session::app().ok_or_else(|| abort_with(500, "A redirect to a component needs a Livewire request."))?;
+    let path = app
+        .pages
+        .get(&std::any::TypeId::of::<C>())
+        .ok_or_else(|| abort_with(500, format!("Component `{}` has no page; register one with `LivewireServiceProvider::page`.", C::NAME)))?;
+    if path.contains('{') {
+        return Err(laravel::Error::new(500, MissingRouteParameters { component: C::NAME.to_owned(), path: path.clone() }));
+    }
+
+    Ok(path.clone())
+}
+
+/// Whether the root element of a component's HTML has a `wire:model` attribute.
+fn root_has_wire_model(html: &str) -> bool {
+    let html = html.trim_start();
+    let tag = &html[..html.find('>').unwrap_or(html.len())];
+
+    tag.match_indices("wire:model").any(|(at, _)| {
+        let before = tag[..at].chars().next_back();
+        let after = tag[at + "wire:model".len()..].chars().next();
+        before.is_some_and(char::is_whitespace) && after.is_none_or(|after| matches!(after, '=' | '.') || after.is_whitespace())
+    })
+}
+
+/// The source map of the minified client script.
+pub async fn script_map() -> laravel::http::Response {
+    use laravel::http::IntoResponse as _;
+
+    ([("content-type", "application/json; charset=utf-8")], include_str!("../public/livewire.min.js.map")).into_response()
 }
 
 /// Adds attributes to the root element of a component's HTML.

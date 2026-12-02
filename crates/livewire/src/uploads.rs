@@ -22,12 +22,6 @@ use crate::{Livewire, session};
 /// Where uploads wait, on the default disk.
 pub const DIRECTORY: &str = "livewire-tmp";
 
-/// The URL the browser posts files to.
-pub const UPLOAD_URI: &str = "/livewire/upload-file";
-
-/// The URL previews of temporary uploads are served from.
-pub const PREVIEW_URI: &str = "/livewire/preview-file";
-
 /// How long a signed upload or preview URL stays valid, in seconds.
 const URL_LIFETIME: u64 = 5 * 60;
 
@@ -125,7 +119,7 @@ impl TemporaryUpload {
         let encoded = self.filename.split_once("-meta").and_then(|(_, rest)| rest.rsplit_once('-')).map(|(encoded, _)| encoded);
 
         encoded
-            .and_then(|encoded| decode_name(encoded))
+            .and_then(decode_name)
             .unwrap_or_else(|| self.filename.clone())
     }
 
@@ -152,7 +146,7 @@ impl TemporaryUpload {
         }
         let key = KEY.try_with(Arc::clone).map_err(|_| abort_with(500, "A preview URL needs a Livewire request."))?;
 
-        Ok(signed_url(&key, &format!("{PREVIEW_URI}/{}", self.filename)))
+        Ok(signed_url(&key, &format!("{}/{}", session::paths().preview, self.filename)))
     }
 
     pub async fn exists(&self) -> Result<bool> {
@@ -255,7 +249,7 @@ pub struct UploadForm {
 /// `POST /livewire/upload-file`: stores the files of a signed upload request and answers with
 /// their signed names.
 pub async fn upload(livewire: laravel::container::Inject<Livewire>, Valid(form): Valid<UploadForm>) -> Result<Json<Value>> {
-    if !signed_request(&livewire.key, UPLOAD_URI) {
+    if !signed_request(&livewire.key, &livewire.paths.upload) {
         return Err(laravel::abort(401));
     }
 
@@ -277,7 +271,7 @@ pub async fn preview(
     use laravel::http::IntoResponse as _;
 
     let safe = !filename.contains(['/', '\\']) && filename != ".." && filename != ".";
-    if !safe || !signed_request(&livewire.key, &format!("{PREVIEW_URI}/{filename}")) {
+    if !safe || !signed_request(&livewire.key, &format!("{}/{filename}", livewire.paths.preview)) {
         return Err(laravel::abort(401));
     }
 

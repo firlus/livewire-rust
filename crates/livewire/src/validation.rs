@@ -631,6 +631,7 @@ fn size(value: &Value, numeric: bool) -> f64 {
     match (unit(value, numeric), value) {
         (Unit::Items, Value::Array(items)) => items.len() as f64,
         (Unit::Items, Value::Object(fields)) => fields.len() as f64,
+        (_, Value::Null) => 0.0,
         (Unit::Number, value) => number_of(value).unwrap_or(0.0),
         (_, Value::String(text)) => text.chars().count() as f64,
         (_, other) => display(other).chars().count() as f64,

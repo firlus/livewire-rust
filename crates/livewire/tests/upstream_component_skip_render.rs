@@ -1,9 +1,4 @@
 //! Translated from upstream `src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php`.
-//!
-//! Not translated:
-//! - `test_on_redirect_in_mount_render_is_not_called` is pending: a component's first render
-//!   ignores `effects.skip_render()` and `effects.redirect(..)` called in `mount`, and a
-//!   component cannot answer a route as a full page.
 
 mod common;
 
@@ -11,7 +6,7 @@ use laravel::testing::prelude::*;
 use laravel::view::Html;
 use laravel::{Result, abort_with};
 use livewire::testing::test as livewire;
-use livewire::{Call, Effects};
+use livewire::{Call, Effects, LivewireServiceProvider};
 use serde::{Deserialize, Serialize};
 use serde_json::Map;
 
@@ -119,6 +114,39 @@ impl ComponentRenderlessBatchStub {
 /// PHP: `['method' => '__dispatch', 'params' => ['some-event', []], 'path' => '']`.
 fn some_event() -> Call {
     Call::new("__dispatch", [json!("some-event"), json!([])])
+}
+
+/// PHP: `ComponentSkipRenderOnRedirectHelperInMountStub`. Its `mount` returns `redirect('/bar')`;
+/// a `mount` here returns nothing, so it redirects through the effects.
+#[derive(Default, Serialize, Deserialize)]
+struct ComponentSkipRenderOnRedirectHelperInMountStub {}
+
+#[livewire::component]
+impl ComponentSkipRenderOnRedirectHelperInMountStub {
+    fn mount(&mut self, effects: &mut Effects) {
+        effects.skip_render();
+
+        effects.redirect("/bar");
+    }
+
+    fn render(&self) -> Result<Html> {
+        Err(abort_with(500, "Render should not be called on redirect"))
+    }
+}
+
+/// PHP: `Route::get('/403', ComponentSkipRenderOnRedirectHelperInMountStub::class)`.
+fn with_the_component_as_a_page() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(LivewireServiceProvider::new());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/403", async || livewire::response(ComponentSkipRenderOnRedirectHelperInMountStub::default()).await);
+            });
+        })
+        .create()
 }
 
 // upstream: src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php :: test_component_renders_like_normal
@@ -278,4 +306,10 @@ async fn imperative_skip_render_still_skips_a_mixed_batch(_app: Application) -> 
     component.assert_set("name", "bar").assert_set("renderShouldFail", true);
 
     Ok(())
+}
+
+// upstream: src/Mechanisms/Tests/ComponentSkipRenderUnitTest.php :: test_on_redirect_in_mount_render_is_not_called
+#[laravel::test(app = with_the_component_as_a_page)]
+async fn on_redirect_in_mount_render_is_not_called(app: Application) {
+    app.get("/403").await.assert_redirect_to("/bar");
 }

@@ -242,6 +242,64 @@ impl Component for ReceivesEventWithMissingHandler {
     }
 }
 
+/// PHP: the anonymous class of `test_listen_for_dynamic_event_name`.
+#[derive(Serialize, Deserialize)]
+struct ListensForDynamicEventName {
+    post: Value,
+    foo: Value,
+}
+
+#[livewire::component]
+impl ListensForDynamicEventName {
+    #[on("bar.{post.id}")]
+    pub fn on_bar(&mut self, param: Value) {
+        self.foo = param;
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+/// PHP: the anonymous class of `test_listens_for_event_with_named_params`.
+#[derive(Serialize, Deserialize)]
+struct ListensWithNamedParams {
+    foo: String,
+}
+
+#[livewire::component]
+impl ListensWithNamedParams {
+    #[on("bar")]
+    pub fn on_bar(&mut self, name: String, game: String) {
+        self.foo = format!("{name}{game}");
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+/// PHP: `ReceivesEventsWithDynamicListeners`. Its `getListeners()` returns
+/// `[$this->listener => 'handle']`; there is no method to override here, so the event's name
+/// is a placeholder for the property. `listener` is the parameter of `mount`.
+#[derive(Default, Serialize, Deserialize)]
+struct ReceivesEventsWithDynamicListeners {
+    listener: String,
+    foo: String,
+}
+
+#[livewire::component]
+impl ReceivesEventsWithDynamicListeners {
+    #[on("{listener}")]
+    pub fn handle(&mut self, value: String) {
+        self.foo = value;
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
 // upstream: src/Features/SupportEvents/UnitTest.php :: test_receive_event_with_attribute
 #[laravel::test(app = create)]
 async fn receive_event_with_attribute(_app: Application) -> Result<()> {
@@ -472,6 +530,42 @@ async fn listener_must_resolve_to_a_method_on_the_component(_app: Application) -
     // Upstream throws `EventHandlerDoesNotExist`; here the step fails as a call to any method
     // the component does not have.
     assert!(livewire(ReceivesEventWithMissingHandler::default()).await?.dispatch("bar", json!([])).await.is_err());
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportEvents/UnitTest.php :: test_listen_for_dynamic_event_name
+#[laravel::test(app = create)]
+async fn listen_for_dynamic_event_name(_app: Application) -> Result<()> {
+    let component = livewire(ListensForDynamicEventName { post: json!({ "id": 2 }), foo: json!("bar") }).await?;
+
+    let component = component.dispatch("bar.2", json!(["baz"])).await?;
+
+    assert_eq!(component.get("foo"), Some(json!("baz")));
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportEvents/UnitTest.php :: test_listens_for_event_with_named_params
+#[laravel::test(app = create)]
+async fn listens_for_event_with_named_params(_app: Application) -> Result<()> {
+    let component = livewire(ListensWithNamedParams { foo: "bar".to_owned() }).await?;
+
+    let component = component.dispatch("bar", json!({ "game": "shmaz", "name": "baz" })).await?;
+
+    assert_eq!(component.get("foo"), Some(json!("bazshmaz")));
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportEvents/UnitTest.php :: test_component_can_set_dynamic_listeners
+#[laravel::test(app = create)]
+async fn component_can_set_dynamic_listeners(_app: Application) -> Result<()> {
+    livewire(ReceivesEventsWithDynamicListeners { listener: "bob".to_owned(), foo: String::new() })
+        .await?
+        .dispatch("bob", json!(["lob"]))
+        .await?
+        .assert_set("foo", "lob");
 
     Ok(())
 }

@@ -71,6 +71,24 @@ refusal! {
     => "Livewire component `{component}` has no callable method `{method}`."
 }
 
+refusal! {
+    /// A child changed a property its parent keeps up to date.
+    CannotMutateReactiveProp { component: String, property: String }
+    => "Cannot mutate reactive prop `{property}` in component `{component}`."
+}
+
+refusal! {
+    /// A child whose property a parent binds to has `wire:model` on its own root element.
+    ModelableRootHasWireModel { component: String }
+    => "The root element of `{component}` has `wire:model`, so a parent can't bind to it. Wrap it in another element."
+}
+
+refusal! {
+    /// A redirect to a component whose route needs parameters.
+    MissingRouteParameters { component: String, path: String }
+    => "The route `{path}` of component `{component}` needs parameters."
+}
+
 impl MethodNotFound {
     /// The same error as the one inside `error`, to wrap again.
     pub(crate) fn of(error: &laravel::Error) -> Self {

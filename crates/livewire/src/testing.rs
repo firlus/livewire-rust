@@ -34,6 +34,8 @@ pub struct Testable<C: Component> {
     render_skipped: bool,
     failed_rules: BTreeMap<String, Vec<String>>,
     key: Vec<u8>,
+    /// What every request of the test carries.
+    request: crate::session::RequestInfo,
     component: PhantomData<C>,
 }
 
@@ -43,7 +45,7 @@ pub struct Testable<C: Component> {
 ///
 /// Fails as [`mount`](crate::mount) does.
 pub async fn test<C: Component>(component: C) -> Result<Testable<C>> {
-    test_with_query(component, "").await
+    mounting().test(component).await
 }
 
 /// Mounts a component lazily: it shows its placeholder and has not run `mount` until the test
@@ -53,22 +55,17 @@ pub async fn test<C: Component>(component: C) -> Result<Testable<C>> {
 ///
 /// Fails as [`mount`](crate::mount) does.
 pub async fn test_lazy<C: Component>(component: C) -> Result<Testable<C>> {
-    let livewire = resolve::<crate::Livewire>().await?;
-    let options = crate::Mount { loading: crate::nested::Loading::Lazy, ..crate::Mount::default() };
-    let mounted = livewire.mount(component, options).await?;
+    mounting().lazy(true).test(component).await
+}
 
-    Ok(Testable {
-        encoded: mounted.snapshot.encode(&livewire.key),
-        snapshot: mounted.snapshot,
-        html: mounted.html,
-        effects: mounted.effects,
-        returns: Vec::new(),
-        errors: mounted.errors,
-        render_skipped: false,
-        failed_rules: mounted.failed_rules,
-        key: livewire.key.clone(),
-        component: PhantomData,
-    })
+/// Mounts a component that loads right after the page: as [`test_lazy`], with the placeholder
+/// asking for the component at once.
+///
+/// # Errors
+///
+/// Fails as [`mount`](crate::mount) does.
+pub async fn test_deferred<C: Component>(component: C) -> Result<Testable<C>> {
+    mounting().defer(true).test(component).await
 }
 
 /// Mounts a component as if its page had been opened with a query string.
@@ -78,22 +75,97 @@ pub async fn test_lazy<C: Component>(component: C) -> Result<Testable<C>> {
 ///
 /// Fails as [`mount`](crate::mount) does.
 pub async fn test_with_query<C: Component>(component: C, query: &str) -> Result<Testable<C>> {
-    let livewire = resolve::<crate::Livewire>().await?;
-    let options = crate::Mount { query: crate::parse_query(query), ..crate::Mount::default() };
-    let mounted = livewire.mount(component, options).await?;
+    mounting().query(query).test(component).await
+}
 
-    Ok(Testable {
-        encoded: mounted.snapshot.encode(&livewire.key),
-        snapshot: mounted.snapshot,
-        html: mounted.html,
-        effects: mounted.effects,
-        returns: Vec::new(),
-        errors: mounted.errors,
-        render_skipped: false,
-        failed_rules: mounted.failed_rules,
-        key: livewire.key.clone(),
-        component: PhantomData,
-    })
+/// Starts describing how a component is mounted for a test; finish with
+/// [`test`](Mounting::test). PHP: `Livewire::withQueryParams(..)->withCookies(..)->test(..)`.
+pub fn mounting() -> Mounting {
+    Mounting::default()
+}
+
+/// How a test mounts its component, and what its requests carry.
+#[derive(Debug, Default, Clone)]
+pub struct Mounting {
+    query: String,
+    lazy: Option<bool>,
+    defer: Option<bool>,
+    eager: bool,
+    cookies: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
+}
+
+impl Mounting {
+    /// The query string of the page. PHP: `withQueryParams`.
+    #[must_use]
+    pub fn query(mut self, query: &str) -> Self {
+        query.clone_into(&mut self.query);
+        self
+    }
+
+    /// Whether the component loads lazily, whatever it says itself. PHP: `['lazy' => false]`.
+    #[must_use]
+    pub fn lazy(mut self, lazy: bool) -> Self {
+        self.lazy = Some(lazy);
+        self
+    }
+
+    /// Whether the component loads deferred, whatever it says itself. PHP: `['defer' => false]`.
+    #[must_use]
+    pub fn defer(mut self, defer: bool) -> Self {
+        self.defer = Some(defer);
+        self
+    }
+
+    /// Mounts lazy and deferred components in full, children included.
+    /// PHP: `Livewire::withoutLazyLoading()`.
+    #[must_use]
+    pub fn without_lazy_loading(mut self) -> Self {
+        self.eager = true;
+        self
+    }
+
+    /// A cookie every request of the test carries. PHP: `withCookie`.
+    #[must_use]
+    pub fn cookie(mut self, name: &str, value: &str) -> Self {
+        self.cookies.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// A header every request of the test carries. PHP: `withHeaders`.
+    #[must_use]
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// Mounts the component.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`mount`](crate::mount) does.
+    pub async fn test<C: Component>(self, component: C) -> Result<Testable<C>> {
+        let livewire = resolve::<crate::Livewire>().await?;
+        let options =
+            crate::Mount { query: crate::parse_query(&self.query), lazy: self.lazy, defer: self.defer, ..crate::Mount::default() };
+        let request = crate::session::RequestInfo::fake(&self.headers, &self.cookies);
+        let mount = Box::pin(crate::session::with_request(request.clone(), Box::pin(livewire.mount(component, options))));
+        let mounted = if self.eager { crate::nested::eagerly(mount).await? } else { mount.await? };
+
+        Ok(Testable {
+            encoded: mounted.snapshot.encode(&livewire.key),
+            snapshot: mounted.snapshot,
+            html: mounted.html,
+            effects: mounted.effects,
+            returns: Vec::new(),
+            errors: mounted.errors,
+            render_skipped: false,
+            failed_rules: mounted.failed_rules,
+            key: livewire.key.clone(),
+            request,
+            component: PhantomData,
+        })
+    }
 }
 
 impl<C: Component> Testable<C> {
@@ -145,6 +217,20 @@ impl<C: Component> Testable<C> {
         self.call("_finishUpload", [Value::String(property.to_owned()), Value::Array(signed), Value::Bool(multiple)]).await
     }
 
+    /// Adds a cookie to the requests that follow. PHP: `->withCookie(..)` between steps.
+    #[must_use]
+    pub fn with_cookie(mut self, name: &str, value: &str) -> Self {
+        let mut cookies = vec![(name.to_owned(), value.to_owned())];
+        if let Some(existing) = self.request.header("cookie") {
+            cookies.extend(existing.split(';').filter_map(|pair| pair.trim().split_once('=')).map(|(name, value)| (name.to_owned(), value.to_owned())));
+        }
+        let headers: Vec<(String, String)> = Vec::new();
+        let mut request = crate::session::RequestInfo::fake(&headers, &cookies);
+        request.inherit(&self.request);
+        self.request = request;
+        self
+    }
+
     /// Re-renders the component without changing it.
     pub async fn refresh(self) -> Result<Self> {
         self.call("$refresh", []).await
@@ -152,7 +238,9 @@ impl<C: Component> Testable<C> {
 
     async fn request(mut self, updates: Map<String, Value>, calls: Vec<Call>) -> Result<Self> {
         let livewire = resolve::<crate::Livewire>().await?;
-        let updated = livewire.update_as::<C>(&self.encoded, &updates, &calls).await?;
+        let updated =
+            Box::pin(crate::session::with_request(self.request.clone(), Box::pin(livewire.update_as::<C>(&self.encoded, &updates, &calls))))
+                .await?;
 
         self.snapshot = updated.snapshot;
         self.encoded = updated.encoded;

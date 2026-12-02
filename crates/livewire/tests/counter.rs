@@ -133,10 +133,10 @@ async fn the_page_boots_the_client_and_the_endpoint_answers_it(app: Application)
     page.assert_ok()
         .assert_see_html("wire:name=\"counter\"")
         .assert_see_html("wire:effects=\"{}\"")
-        .assert_see_html("<script src=\"/vendor/livewire/livewire.js\"")
+        .assert_see_html("<script src=\"/livewire/livewire.js\"")
         .assert_see_html("data-update-uri=\"/livewire/update\"");
 
-    app.get("/vendor/livewire/livewire.js").await.assert_ok();
+    app.get("/livewire/livewire.js").await.assert_ok();
 
     let snapshot = snapshot_in(&page.text());
     let response = app

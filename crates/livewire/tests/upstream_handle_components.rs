@@ -244,6 +244,26 @@ fn with_debug() -> Application {
         .create()
 }
 
+/// How many `MethodNotFound` errors the application of [`with_debug_and_reporter`] reported.
+static REPORTED_WITH_DEBUG: AtomicUsize = AtomicUsize::new(0);
+
+/// An application with `APP_DEBUG` on that answers Livewire's update endpoint for `TypedName`
+/// and counts the method-not-found errors it reports.
+fn with_debug_and_reporter() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("APP_DEBUG", "true")
+        .with_providers(|providers| {
+            providers.add(LivewireServiceProvider::new().component::<TypedName>());
+        })
+        .with_errors(|errors, _| {
+            errors.report(|_: &livewire::MethodNotFound| {
+                REPORTED_WITH_DEBUG.fetch_add(1, Ordering::SeqCst);
+            });
+        })
+        .create()
+}
+
 /// How many errors the application of [`without_debug`] reported.
 static REPORTED: AtomicUsize = AtomicUsize::new(0);
 
@@ -467,6 +487,25 @@ async fn invalid_call_method_name_returns_419_when_debug_is_disabled(app: Applic
         .json(update_of(component.encoded(), json!({}), json!([{ "method": "|", "params": [], "metadata": {} }])))
         .await
         .assert_status(419);
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/UnitTest.php :: test_method_not_found_exception_is_reported_when_debug_is_enabled
+#[laravel::test(app = with_debug_and_reporter)]
+async fn method_not_found_exception_is_reported_when_debug_is_enabled(app: Application) -> Result<()> {
+    assert!(laravel::config().app.debug);
+    // Upstream hands a `MethodNotFoundException` to the exception handler directly; here the
+    // error is raised by a request that calls a method the component does not have.
+    let component = livewire(TypedName::default()).await?;
+
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(update_of(component.encoded(), json!({}), json!([{ "method": "invalidAction", "params": [], "metadata": {} }])))
+        .await
+        .assert_not_found()
+        .assert_reported::<livewire::MethodNotFound>();
+    assert_eq!(REPORTED_WITH_DEBUG.load(Ordering::SeqCst), 1);
 
     Ok(())
 }

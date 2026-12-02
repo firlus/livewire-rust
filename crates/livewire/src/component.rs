@@ -65,6 +65,17 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// Properties tracked in the page's query string. PHP: `#[Url]`.
     const URL: &'static [crate::url::Url] = &[];
 
+    /// Whether the component loads when it scrolls into view unless the caller says otherwise.
+    /// PHP: `#[Lazy]`.
+    const LAZY: bool = false;
+
+    /// Whether the component loads right after the page unless the caller says otherwise.
+    /// PHP: `#[Defer]`.
+    const DEFER: bool = false;
+
+    /// The property a parent can bind one of its own to. PHP: `#[Modelable]`.
+    const MODELABLE: &'static [&'static str] = &[];
+
     /// The validation rules for the component's properties, used by
     /// [`validate`](crate::validate) and [`validate_only`](crate::validate_only).
     fn rules(&self) -> crate::validation::Rules {

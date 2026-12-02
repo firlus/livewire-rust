@@ -98,6 +98,30 @@ impl Effects {
         self.lock().extra.insert("redirectUsingNavigate".to_owned(), Value::Bool(true));
     }
 
+    /// Redirects to the page the user wanted before they were sent to log in, or to `default`.
+    /// PHP: `$this->redirectIntended($default)`.
+    pub fn redirect_intended(&self, default: impl Into<String>) {
+        let intended = crate::session().and_then(|session| session.pull::<String>("url.intended"));
+        self.redirect(intended.unwrap_or_else(|| default.into()));
+    }
+
+    /// Redirects to the page of a full-page component registered with
+    /// [`LivewireServiceProvider::page`](crate::LivewireServiceProvider::page).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the component has no page, or its route needs parameters.
+    pub fn redirect_to<C: crate::Component>(&self) -> laravel::Result<()> {
+        self.redirect(crate::page_url::<C>()?);
+        Ok(())
+    }
+
+    /// As [`redirect_to`](Self::redirect_to), without a full page load.
+    pub fn redirect_to_navigate<C: crate::Component>(&self) -> laravel::Result<()> {
+        self.redirect_navigate(crate::page_url::<C>()?);
+        Ok(())
+    }
+
     /// The URL a method asked to redirect to, if any.
     pub fn redirect_url(&self) -> Option<String> {
         self.lock().extra.get("redirect").and_then(Value::as_str).map(str::to_owned)

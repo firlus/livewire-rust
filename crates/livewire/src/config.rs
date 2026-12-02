@@ -29,6 +29,15 @@ pub struct LivewireConfig {
     /// Whether a component still renders in a request that redirects. Upstream:
     /// `render_on_redirect`.
     pub render_on_redirect: bool,
+    /// The path every Livewire endpoint lives under. `None` is `/livewire`, or a prefix derived
+    /// from the application key when `hash_endpoint_prefix` is set.
+    pub endpoint_prefix: Option<String>,
+    /// Derives the endpoint prefix from the application key (`/livewire-1a2b3c4d`), as upstream
+    /// does, so scanners can't probe one well-known path on every site.
+    pub hash_endpoint_prefix: bool,
+    /// A path of your own for the update endpoint. The default one then does not exist.
+    /// Upstream: `Livewire::setUpdateRoute()`.
+    pub update_uri: Option<String>,
 }
 
 impl Default for LivewireConfig {
@@ -41,6 +50,63 @@ impl Default for LivewireConfig {
             max_checksum_failures: 10,
             checksum_failure_decay_seconds: 600,
             render_on_redirect: false,
+            endpoint_prefix: None,
+            hash_endpoint_prefix: false,
+            update_uri: None,
         }
+    }
+}
+
+/// Where Livewire's endpoints are, for one application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paths {
+    /// What the others start with, unless the update endpoint has a path of its own.
+    pub prefix: String,
+    /// Where the client posts updates.
+    pub update: String,
+    /// Where the browser posts files.
+    pub upload: String,
+    /// Where previews of temporary uploads are served from, followed by `/{filename}`.
+    pub preview: String,
+    /// The client script.
+    pub script: String,
+    /// The minified client script.
+    pub script_min: String,
+    /// The client script's source map.
+    pub script_map: String,
+}
+
+impl Paths {
+    pub(crate) fn new(config: &LivewireConfig, key: &str) -> Self {
+        let prefix = match &config.endpoint_prefix {
+            Some(prefix) => format!("/{}", prefix.trim_matches('/')),
+            None if config.hash_endpoint_prefix => {
+                use sha2::{Digest, Sha256};
+
+                let hash = hex::encode(Sha256::digest(format!("{key}livewire-endpoint")));
+                format!("/livewire-{}", &hash[..8])
+            }
+            None => "/livewire".to_owned(),
+        };
+        let update = match &config.update_uri {
+            Some(update) => format!("/{}", update.trim_matches('/')),
+            None => format!("{prefix}/update"),
+        };
+
+        Self {
+            update,
+            upload: format!("{prefix}/upload-file"),
+            preview: format!("{prefix}/preview-file"),
+            script: format!("{prefix}/livewire.js"),
+            script_min: format!("{prefix}/livewire.min.js"),
+            script_map: format!("{prefix}/livewire.min.js.map"),
+            prefix,
+        }
+    }
+}
+
+impl Default for Paths {
+    fn default() -> Self {
+        Self::new(&LivewireConfig::default(), "")
     }
 }

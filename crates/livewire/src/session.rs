@@ -12,20 +12,112 @@ tokio::task_local! {
     static QUERY: String;
     /// The request's origin (scheme and host) and its path.
     static PLACE: (String, String);
+    /// Where this application's Livewire endpoints are.
+    static PATHS: crate::config::Paths;
+    /// The headers of the request being handled.
+    static REQUEST: RequestInfo;
+    /// What component code needs to know about the application.
+    static APP: std::sync::Arc<AppInfo>;
+}
+
+/// Facts about the application that code without access to the container needs.
+#[derive(Debug, Default)]
+pub(crate) struct AppInfo {
+    /// The application's URL, without a trailing slash.
+    pub(crate) url: String,
+    /// The paths of full-page components, by component type.
+    pub(crate) pages: std::collections::HashMap<std::any::TypeId, String>,
+}
+
+pub(crate) async fn with_app<F: Future>(app: std::sync::Arc<AppInfo>, future: F) -> F::Output {
+    APP.scope(app, future).await
+}
+
+pub(crate) fn app() -> Option<std::sync::Arc<AppInfo>> {
+    APP.try_with(std::sync::Arc::clone).ok()
+}
+
+/// The headers and cookies of the request a component is handled in.
+#[derive(Debug, Clone, Default)]
+pub struct RequestInfo {
+    headers: laravel::http::HeaderMap,
+}
+
+impl RequestInfo {
+    /// For tests: a request with these headers and cookies.
+    pub(crate) fn fake(headers: &[(String, String)], cookies: &[(String, String)]) -> Self {
+        let mut map = laravel::http::HeaderMap::new();
+        for (name, value) in headers {
+            if let (Ok(name), Ok(value)) = (
+                laravel::http::header::HeaderName::from_bytes(name.as_bytes()),
+                laravel::http::header::HeaderValue::from_str(value),
+            ) {
+                map.insert(name, value);
+            }
+        }
+        if !cookies.is_empty() {
+            let cookie = cookies.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ");
+            if let Ok(cookie) = laravel::http::header::HeaderValue::from_str(&cookie) {
+                map.insert(laravel::http::header::COOKIE, cookie);
+            }
+        }
+
+        Self { headers: map }
+    }
+
+    /// Takes the headers of `other` that this request does not set itself.
+    pub(crate) fn inherit(&mut self, other: &Self) {
+        for (name, value) in &other.headers {
+            if !self.headers.contains_key(name) {
+                self.headers.insert(name.clone(), value.clone());
+            }
+        }
+    }
+
+    /// A header's value.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).and_then(|value| value.to_str().ok())
+    }
+
+    /// A cookie's value. In the `web` group it is already decrypted.
+    pub fn cookie(&self, name: &str) -> Option<String> {
+        self.headers.get_all(laravel::http::header::COOKIE).iter().find_map(|header| {
+            header.to_str().ok()?.split(';').find_map(|pair| {
+                let (key, value) = pair.trim().split_once('=')?;
+                (key == name).then(|| value.to_owned())
+            })
+        })
+    }
+}
+
+pub(crate) async fn with_request<F: Future>(request: RequestInfo, future: F) -> F::Output {
+    REQUEST.scope(request, future).await
+}
+
+/// The request being handled, or `None` outside one.
+pub fn request() -> Option<RequestInfo> {
+    REQUEST.try_with(Clone::clone).ok()
 }
 
 #[middleware]
-pub(crate) async fn share_session(request: Request, next: Next) -> Response {
+pub(crate) async fn share_session(
+    livewire: laravel::container::Inject<crate::Livewire>,
+    request: Request,
+    next: Next,
+) -> Response {
     let query = request.uri().query().unwrap_or_default().to_owned();
     let place = (request.origin(), request.path().to_owned());
 
+    let paths = livewire.paths.clone();
+    let info = RequestInfo { headers: request.headers().clone() };
+
     QUERY
-        .scope(query, PLACE.scope(place, async {
+        .scope(query, PLACE.scope(place, PATHS.scope(paths, async {
             match request.session().cloned() {
-                Ok(session) => SESSION.scope(session, next.run(request)).await,
-                Err(_) => next.run(request).await,
+                Ok(session) => SESSION.scope(session, REQUEST.scope(info, next.run(request))).await,
+                Err(_) => REQUEST.scope(info, next.run(request)).await,
             }
-        }))
+        })))
         .await
 }
 
@@ -45,4 +137,9 @@ pub(crate) fn query() -> String {
 /// group.
 pub(crate) fn place() -> Option<(String, String)> {
     PLACE.try_with(Clone::clone).ok()
+}
+
+/// Where the application's Livewire endpoints are; the defaults outside a request.
+pub(crate) fn paths() -> crate::config::Paths {
+    PATHS.try_with(Clone::clone).unwrap_or_default()
 }

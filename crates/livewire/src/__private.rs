@@ -69,7 +69,7 @@ pub fn redirect(redirect: laravel::http::Redirect) -> Result<Value> {
     let response = redirect.into_response();
     let location = response.headers().get("location").and_then(|location| location.to_str().ok());
     match location {
-        Some(location) => crate::effects().redirect(location),
+        Some(location) => crate::effects().redirect(crate::rooted(location)),
         None => return Err(abort_with(500, "The redirect a method returned has no location.")),
     }
 

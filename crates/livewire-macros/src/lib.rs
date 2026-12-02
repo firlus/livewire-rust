@@ -15,6 +15,9 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     let mut reactive: Vec<LitStr> = Vec::new();
     let mut refresh_on: Vec<LitStr> = Vec::new();
     let mut pagination = false;
+    let mut lazy = false;
+    let mut defer = false;
+    let mut modelable: Vec<LitStr> = Vec::new();
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
             name = Some(meta.value()?.parse()?);
@@ -29,6 +32,18 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
             let list: syn::ExprArray = meta.value()?.parse()?;
             for element in list.elems {
                 reactive.push(syn::parse2(quote!(#element))?);
+            }
+            Ok(())
+        } else if meta.path.is_ident("lazy") {
+            lazy = true;
+            Ok(())
+        } else if meta.path.is_ident("defer") {
+            defer = true;
+            Ok(())
+        } else if meta.path.is_ident("modelable") {
+            let list: syn::ExprArray = meta.value()?.parse()?;
+            for element in list.elems {
+                modelable.push(syn::parse2(quote!(#element))?);
             }
             Ok(())
         } else if meta.path.is_ident("pagination") {
@@ -75,7 +90,12 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     // Events that only make the component render again. PHP: a class-level `#[On('event')]`.
     listeners.extend(refresh_on.into_iter().map(|event| (event, "$refresh".to_owned())));
 
-    match expand(&block, name, &locked, &reactive, &listeners, &renderless, url.as_ref(), pagination) {
+    let loading = quote! {
+        const LAZY: bool = #lazy;
+        const DEFER: bool = #defer;
+        const MODELABLE: &'static [&'static str] = &[#(#modelable),*];
+    };
+    match expand(&block, name, &locked, &reactive, &listeners, &renderless, url.as_ref(), pagination, &loading) {
         Ok(tokens) => tokens.into(),
         Err(error) => {
             let error = error.to_compile_error();
@@ -84,6 +104,7 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn expand(
     block: &ItemImpl,
     name: Option<LitStr>,
@@ -93,6 +114,7 @@ fn expand(
     renderless: &[String],
     url: Option<&syn::ExprArray>,
     pagination: bool,
+    loading: &Tokens,
 ) -> syn::Result<Tokens> {
     if let Some((_, path, _)) = &block.trait_ {
         return Err(syn::Error::new_spanned(path, "`#[livewire::component]` goes on an inherent `impl` block"));
@@ -321,6 +343,7 @@ fn expand(
             const LOCKED: &'static [&'static str] = &[#(#locked),*];
             const PARAMETERS: &'static [(&'static str, &'static [&'static str])] = &[#(#parameters),*];
             const REACTIVE: &'static [&'static str] = &[#(#reactive),*];
+            #loading
             const RENDERLESS: &'static [&'static str] = &[#(#renderless),*];
             #url
             #exception

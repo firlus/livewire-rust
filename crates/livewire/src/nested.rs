@@ -21,6 +21,20 @@ tokio::task_local! {
     static PASSED: Arc<Mutex<HashMap<String, Map<String, Value>>>>;
 }
 
+tokio::task_local! {
+    /// Set while a test wants lazy components mounted in full.
+    static EAGER: bool;
+}
+
+/// Runs `future` with lazy and deferred loading switched off.
+pub(crate) async fn eagerly<F: Future>(future: F) -> F::Output {
+    EAGER.scope(true, future).await
+}
+
+pub(crate) fn eager() -> bool {
+    EAGER.try_with(|eager| *eager).unwrap_or(false)
+}
+
 /// Runs the handling of one HTTP request, in which parents can pass state to children.
 pub(crate) async fn request<F: Future>(future: F) -> F::Output {
     PASSED.scope(Arc::default(), future).await
@@ -82,21 +96,39 @@ impl Context<'_> {
     /// Fails when the child fails to mount, or when the snapshot's record of the child is not
     /// what this server wrote.
     pub fn child<C: Component>(&self, key: &str, component: C) -> BoxFuture<'_, Result<Html>> {
-        self.child_with(key, component, Loading::Now)
+        self.child_with(key, component, Loading::Now, None)
+    }
+
+    /// Renders a child whose modelable property is bound to `property` of this component, as
+    /// `<livewire:child wire:model="property" />` does.
+    pub fn child_model<C: Component>(&self, key: &str, component: C, property: &str) -> BoxFuture<'_, Result<Html>> {
+        self.child_with(key, component, Loading::Now, Some((property.to_owned(), "wire:model".to_owned())))
+    }
+
+    /// As [`child_model`](Self::child_model), with a directive of your choice, such as
+    /// `wire:model.live`.
+    pub fn child_model_with<C: Component>(&self, key: &str, component: C, property: &str, directive: &str) -> BoxFuture<'_, Result<Html>> {
+        self.child_with(key, component, Loading::Now, Some((property.to_owned(), directive.to_owned())))
     }
 
     /// Renders a child that loads when it scrolls into view. Until then the page shows its
     /// `placeholder`.
     pub fn lazy_child<C: Component>(&self, key: &str, component: C) -> BoxFuture<'_, Result<Html>> {
-        self.child_with(key, component, Loading::Lazy)
+        self.child_with(key, component, Loading::Lazy, None)
     }
 
     /// Renders a child that loads right after the page has.
     pub fn deferred_child<C: Component>(&self, key: &str, component: C) -> BoxFuture<'_, Result<Html>> {
-        self.child_with(key, component, Loading::Deferred)
+        self.child_with(key, component, Loading::Deferred, None)
     }
 
-    fn child_with<C: Component>(&self, key: &str, component: C, loading: Loading) -> BoxFuture<'_, Result<Html>> {
+    fn child_with<C: Component>(
+        &self,
+        key: &str,
+        component: C,
+        loading: Loading,
+        model: Option<(String, String)>,
+    ) -> BoxFuture<'_, Result<Html>> {
         let key = key.to_owned();
 
         // Boxed because a component may render itself as a child.
@@ -118,7 +150,8 @@ impl Context<'_> {
                 )));
             }
 
-            let mounted = nested.livewire.mount(component, Mount { key: Some(key.clone()), loading, ..Mount::default() }).await?;
+            let options = Mount { key: Some(key.clone()), model, ..Mount::loading(loading) };
+            let mounted = nested.livewire.mount(component, options).await?;
             let tag = root_tag(&mounted.html).unwrap_or("div").to_owned();
             let child = json!([tag, mounted.snapshot.id()]);
             nested.rendered.lock().unwrap_or_else(PoisonError::into_inner).insert(key, child);
