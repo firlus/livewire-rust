@@ -24,6 +24,11 @@ impl Profile {
         Ok(())
     }
 
+    pub fn check(&mut self) -> laravel::Result<()> {
+        livewire::validate_with(self, livewire::Rules::new().field("photo", "required|image|mimes:png|max:1|dimensions:max_width=2"))?;
+        Ok(())
+    }
+
     fn render(&self) -> Html {
         let name = self.photo.as_ref().map(TemporaryUpload::client_name).unwrap_or_default();
         Html::raw(format!("<div>Photo: {} Documents: {}</div>", livewire::escape(&name), self.documents.len()))
@@ -146,6 +151,41 @@ async fn the_browsers_three_steps_work_over_http(app: Application) -> laravel::R
     assert!(body["components"][0]["effects"]["html"].as_str().unwrap().contains("Photo: me.png"));
     let filename = body["components"][0]["effects"]["dispatches"][0]["params"]["tmpFilenames"][0].as_str().unwrap().to_owned();
     disk.assert_exists(&format!("livewire-tmp/{filename}")).await;
+
+    Ok(())
+}
+
+/// A 1×1 PNG.
+const PIXEL: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f,
+    0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0, 1, 0, 0, 5, 0, 1, 0x0d, 0x0a, 0x2d, 0xb4, 0, 0, 0,
+    0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+#[laravel::test(app = create)]
+async fn uploads_are_validated_by_what_they_contain(_app: Application) -> laravel::Result<()> {
+    storage::fake("local")?;
+    let test = async |name: &str, contents: Vec<u8>| {
+        livewire::testing::test(Profile::default()).await?.upload("photo", name, contents).await?.call("check", []).await
+    };
+
+    test("pixel.png", PIXEL.to_vec()).await?.assert_has_no_errors();
+    // The name says PNG; the contents do not.
+    test("fake.png", b"just text".to_vec()).await?.assert_has_error("photo", "image").assert_has_error("photo", "mimes");
+    // Over one kilobyte.
+    let mut large = PIXEL.to_vec();
+    large.resize(3000, 0);
+    test("large.png", large).await?.assert_has_error("photo", "max").assert_has_no_error_rule("photo", "image");
+    livewire::testing::test(Profile::default()).await?.call("check", []).await?.assert_has_error("photo", "required");
+
+    let photo = livewire::testing::test(Profile::default()).await?.upload("photo", "pixel.png", PIXEL.to_vec()).await?.instance().photo.unwrap();
+    assert_eq!(photo.facts().dimensions, Some((1, 1)));
+    assert_eq!(photo.facts().kind.as_deref(), Some("png"));
+
+    // A file over the endpoint's limit never reaches the property.
+    let huge = vec![0; 13 * 1024 * 1024];
+    let profile = livewire::testing::test(Profile::default()).await?.upload("photo", "huge.bin", huge).await?;
+    profile.assert_has_error("photo", "max").assert_set("photo", Value::Null).assert_dispatched("upload:errored");
 
     Ok(())
 }

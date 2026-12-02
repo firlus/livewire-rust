@@ -208,6 +208,12 @@ impl<C: Component> Testable<C> {
 
     async fn upload_many(self, property: &str, files: Vec<(String, Vec<u8>)>, multiple: bool) -> Result<Self> {
         let livewire = resolve::<crate::Livewire>().await?;
+        // The upload endpoint refuses files over the limit, and the client reports that.
+        let sizes: Vec<u64> = files.iter().map(|(_, contents)| contents.len() as u64).collect();
+        if let Some(refusal) = crate::uploads::too_large(&sizes, livewire.config.upload_max_kilobytes) {
+            let parameters = [Value::String(property.to_owned()), Value::String(refusal.to_string()), Value::Bool(multiple)];
+            return self.call("_uploadErrored", parameters).await;
+        }
         let mut signed = Vec::with_capacity(files.len());
         for (client_name, contents) in files {
             let filename = crate::uploads::store_temporary(&client_name, contents).await?;

@@ -54,6 +54,11 @@ enum Kind {
     InArray(String),
     AlphaDash,
     Gte(String),
+    File,
+    Image,
+    Mimes(Vec<String>),
+    Extensions(Vec<String>),
+    Dimensions(Vec<(String, f64)>),
     Custom(Check, String),
 }
 
@@ -192,6 +197,26 @@ impl Rule {
             "max" => Self::max(number()?),
             "same" => Self::same(first()?),
             "in" => Self::one_of(parameters),
+            "file" => Self::new("file", Kind::File),
+            "image" => Self::new("image", Kind::Image),
+            "mimes" => Self::new("mimes", Kind::Mimes(parameters.iter().map(|kind| kind.to_ascii_lowercase()).collect())),
+            "extensions" => {
+                Self::new("extensions", Kind::Extensions(parameters.iter().map(|kind| kind.to_ascii_lowercase()).collect()))
+            }
+            "dimensions" => {
+                let mut constraints = Vec::new();
+                for parameter in &parameters {
+                    let (name, value) = parameter.split_once('=').unwrap_or((parameter, ""));
+                    // A ratio may be written as a fraction: `ratio=3/2`.
+                    let number = match value.split_once('/') {
+                        Some((above, below)) => above.parse::<f64>().ok().zip(below.parse::<f64>().ok()).map(|(above, below)| above / below),
+                        None => value.parse::<f64>().ok(),
+                    };
+                    let number = number.ok_or_else(|| abort_with(500, format!("The validation rule `{rule}` needs numbers.")))?;
+                    constraints.push((name.to_owned(), number));
+                }
+                Self::new("dimensions", Kind::Dimensions(constraints))
+            }
             _ => return Err(abort_with(500, format!("The validation rule `{name}` is not supported yet."))),
         })
     }
@@ -568,6 +593,7 @@ fn failure(
                 Unit::Number => format!("The :attribute field must be at least {}.", plain(*min)),
                 Unit::Items => format!("The :attribute field must have at least {} items.", plain(*min)),
                 Unit::Characters => format!("The :attribute field must be at least {} characters.", plain(*min)),
+                Unit::Kilobytes => format!("The :attribute field must be at least {} kilobytes.", plain(*min)),
             })
         }
         Kind::Max(max) => {
@@ -576,6 +602,7 @@ fn failure(
                 Unit::Number => format!("The :attribute field must not be greater than {}.", plain(*max)),
                 Unit::Items => format!("The :attribute field must not have more than {} items.", plain(*max)),
                 Unit::Characters => format!("The :attribute field must not be greater than {} characters.", plain(*max)),
+                Unit::Kilobytes => format!("The :attribute field must not be greater than {} kilobytes.", plain(*max)),
             })
         }
         Kind::InArray(other) => {
@@ -607,19 +634,68 @@ fn failure(
             let found = allowed.iter().any(|allowed| display(present) == *allowed);
             (!found).then(|| "The selected :attribute is invalid.".to_owned())
         }
+        Kind::File => upload(present).is_none().then(|| "The :attribute field must be a file.".to_owned()),
+        Kind::Image => {
+            let image = upload(present).is_some_and(|(_, facts)| {
+                facts.kind.as_deref().is_some_and(|kind| matches!(kind, "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp"))
+            });
+            (!image).then(|| "The :attribute field must be an image.".to_owned())
+        }
+        Kind::Mimes(allowed) => {
+            // What counts is what the contents are, whatever the name says.
+            let same = |one: &str, other: &str| one == other || matches!((one, other), ("jpg", "jpeg") | ("jpeg", "jpg"));
+            let matches = upload(present).is_some_and(|(extension, facts)| match facts.kind.as_deref() {
+                // Text has no signature; there the name decides which kind of text it is.
+                Some("txt") => allowed.iter().any(|allowed| allowed == "txt" || extension.as_deref() == Some(allowed.as_str()) && TEXT.contains(&allowed.as_str())),
+                Some(kind) => allowed.iter().any(|allowed| same(allowed, kind)),
+                None => false,
+            });
+            (!matches).then(|| format!("The :attribute field must be a file of type: {}.", allowed.join(", ")))
+        }
+        Kind::Extensions(allowed) => {
+            let matches = upload(present)
+                .is_some_and(|(extension, _)| extension.is_some_and(|extension| allowed.contains(&extension)));
+            (!matches).then(|| format!("The :attribute field must have one of the following extensions: {}.", allowed.join(", ")))
+        }
+        Kind::Dimensions(constraints) => {
+            let fits = upload(present).and_then(|(_, facts)| facts.dimensions).is_some_and(|(width, height)| {
+                let (width, height) = (f64::from(width), f64::from(height));
+                constraints.iter().all(|(name, bound)| match name.as_str() {
+                    "width" => width == *bound,
+                    "height" => height == *bound,
+                    "min_width" => width >= *bound,
+                    "max_width" => width <= *bound,
+                    "min_height" => height >= *bound,
+                    "max_height" => height <= *bound,
+                    "ratio" => (width / height - bound).abs() <= 1.0 / (width.max(height) + 1.0),
+                    _ => true,
+                })
+            });
+            (!fits).then(|| "The :attribute field has invalid image dimensions.".to_owned())
+        }
         Kind::Custom(passes, message) => (!passes(present)).then(|| message.clone()),
     }
+}
+
+/// Extensions of files that are text, which only their name tells apart.
+const TEXT: [&str; 9] = ["txt", "csv", "json", "xml", "html", "htm", "md", "svg", "log"];
+
+/// What is known about the upload a value refers to, if it is one.
+fn upload(value: &Value) -> Option<(Option<String>, crate::uploads::Facts)> {
+    crate::uploads::facts_of_reference(value)
 }
 
 enum Unit {
     Number,
     Items,
     Characters,
+    Kilobytes,
 }
 
 fn unit(value: &Value, numeric: bool) -> Unit {
     match value {
         Value::Array(_) | Value::Object(_) => Unit::Items,
+        _ if upload(value).is_some() => Unit::Kilobytes,
         _ if numeric && number_of(value).is_some() => Unit::Number,
         _ => Unit::Characters,
     }
@@ -632,6 +708,7 @@ fn size(value: &Value, numeric: bool) -> f64 {
         (Unit::Items, Value::Array(items)) => items.len() as f64,
         (Unit::Items, Value::Object(fields)) => fields.len() as f64,
         (_, Value::Null) => 0.0,
+        (Unit::Kilobytes, value) => upload(value).map_or(0.0, |(_, facts)| facts.size as f64 / 1024.0),
         (Unit::Number, value) => number_of(value).unwrap_or(0.0),
         (_, Value::String(text)) => text.chars().count() as f64,
         (_, other) => display(other).chars().count() as f64,

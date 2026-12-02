@@ -910,12 +910,16 @@ fn upload_errored(params: &[Value], effects: &Effects) -> Result<Value> {
     let multiple = params.get(2).and_then(Value::as_bool).unwrap_or(false);
     effects.dispatch_self("upload:errored", json!({ "name": name }));
 
-    let reported: Option<Errors> = params
+    let answer: Option<Value> = params
         .get(1)
         .and_then(Value::as_str)
         .map(|errors| if multiple { errors.replace("files", name) } else { errors.replace("files.0", name) })
-        .and_then(|errors| serde_json::from_str::<Value>(&errors).ok())
-        .and_then(|errors| serde_json::from_value(errors.get("errors")?.clone()).ok());
+        .and_then(|errors| serde_json::from_str::<Value>(&errors).ok());
+    let reported: Option<Errors> = answer.as_ref().and_then(|answer| serde_json::from_value(answer.get("errors")?.clone()).ok());
+    // This server's upload endpoint also says which rules failed.
+    if let Some(rules) = answer.as_ref().and_then(|answer| serde_json::from_value::<std::collections::BTreeMap<String, Vec<String>>>(answer.get("rules")?.clone()).ok()) {
+        effects.lock().failed_rules.extend(rules);
+    }
     let errors = reported
         .filter(|errors| !errors.is_empty())
         .unwrap_or_else(|| Errors::from([(name.clone(), vec![format!("The {name} failed to upload.")])]));
