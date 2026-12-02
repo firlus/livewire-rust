@@ -12,6 +12,7 @@ include = ["src/**", "public/**", "Cargo.toml"]
 name = "livewire"
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 hex = "0.4"
 hmac = "0.12"
 infer = "0.19"

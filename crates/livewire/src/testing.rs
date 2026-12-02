@@ -214,6 +214,9 @@ impl<C: Component> Testable<C> {
             let parameters = [Value::String(property.to_owned()), Value::String(refusal.to_string()), Value::Bool(multiple)];
             return self.call("_uploadErrored", parameters).await;
         }
+        if livewire.config.upload_cleanup {
+            crate::uploads::clean_up().await?;
+        }
         let mut signed = Vec::with_capacity(files.len());
         for (client_name, contents) in files {
             let filename = crate::uploads::store_temporary(&client_name, contents).await?;

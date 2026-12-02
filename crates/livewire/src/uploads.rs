@@ -90,7 +90,8 @@ fn signed_request(key: &[u8], path: &str) -> bool {
 }
 
 fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
+    // The application's clock, which tests can move.
+    u64::try_from(laravel::now().timestamp().as_second()).unwrap_or(0)
 }
 
 /// What the server found out about a file when it stored it. The facts are part of the file's
@@ -339,6 +340,23 @@ fn decode_name(encoded: &str) -> Option<String> {
     String::from_utf8(hex::decode(encoded).ok()?).ok()
 }
 
+/// Removes temporary uploads that have waited for more than a day.
+pub(crate) async fn clean_up() -> Result<()> {
+    use futures_util::TryStreamExt as _;
+
+    let files: Vec<String> = storage::files(DIRECTORY)?.try_collect().await.unwrap_or_default();
+    let day_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(now().saturating_sub(24 * 60 * 60));
+    for file in files {
+        if let Ok(Some(modified)) = storage::last_modified(&file).await
+            && modified < day_ago
+        {
+            storage::delete(&file).await?;
+        }
+    }
+
+    Ok(())
+}
+
 /// Stores uploaded bytes as a temporary upload. Tests use it in place of a browser upload.
 pub(crate) async fn store_temporary(client_name: &str, contents: Vec<u8>) -> Result<String> {
     let filename = temporary_name(client_name, &Facts::of(&contents));
@@ -369,6 +387,10 @@ pub async fn upload(
     let sizes: Vec<u64> = form.files.iter().map(UploadedFile::size).collect();
     if let Some(refusal) = too_large(&sizes, livewire.config.upload_max_kilobytes) {
         return Ok((laravel::http::StatusCode::UNPROCESSABLE_ENTITY, Json(refusal)).into_response());
+    }
+
+    if livewire.config.upload_cleanup {
+        clean_up().await?;
     }
 
     let mut paths = Vec::with_capacity(form.files.len());

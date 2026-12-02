@@ -32,6 +32,9 @@ pub struct LivewireConfig {
     /// The largest file the upload endpoint accepts, in kilobytes; `None` for no limit of
     /// Livewire's own. Upstream: the `max:12288` of `livewire.temporary_file_upload.rules`.
     pub upload_max_kilobytes: Option<u64>,
+    /// Whether each upload also removes temporary files older than a day.
+    /// Upstream: `livewire.temporary_file_upload.cleanup`.
+    pub upload_cleanup: bool,
     /// The path every Livewire endpoint lives under. `None` is `/livewire`, or a prefix derived
     /// from the application key when `hash_endpoint_prefix` is set.
     pub endpoint_prefix: Option<String>,
@@ -54,6 +57,7 @@ impl Default for LivewireConfig {
             checksum_failure_decay_seconds: 600,
             render_on_redirect: false,
             upload_max_kilobytes: Some(12 * 1024),
+            upload_cleanup: true,
             endpoint_prefix: None,
             hash_endpoint_prefix: false,
             update_uri: None,

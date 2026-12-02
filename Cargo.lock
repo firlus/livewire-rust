@@ -2334,6 +2334,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 name = "livewire-rust"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
  "hex",
  "hmac 0.12.1",
  "infer",

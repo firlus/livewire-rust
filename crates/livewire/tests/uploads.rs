@@ -189,3 +189,17 @@ async fn uploads_are_validated_by_what_they_contain(_app: Application) -> larave
 
     Ok(())
 }
+
+#[laravel::test(app = create)]
+async fn uploads_older_than_a_day_are_removed_by_the_next_upload(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    let old = livewire::testing::test(Profile::default()).await?.upload("photo", "old.png", PIXEL.to_vec()).await?.instance().photo.unwrap();
+    disk.assert_exists(&old.path()).await;
+
+    app.travel(25.hours());
+    let new = livewire::testing::test(Profile::default()).await?.upload("photo", "new.png", PIXEL.to_vec()).await?.instance().photo.unwrap();
+    disk.assert_missing(&old.path()).await;
+    disk.assert_exists(&new.path()).await;
+
+    Ok(())
+}
