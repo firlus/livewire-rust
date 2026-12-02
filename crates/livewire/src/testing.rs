@@ -45,6 +45,30 @@ pub async fn test<C: Component>(component: C) -> Result<Testable<C>> {
     test_with_query(component, "").await
 }
 
+/// Mounts a component lazily: it shows its placeholder and has not run `mount` until the test
+/// calls `__lazyLoad`, as the client does when the placeholder scrolls into view.
+///
+/// # Errors
+///
+/// Fails as [`mount`](crate::mount) does.
+pub async fn test_lazy<C: Component>(component: C) -> Result<Testable<C>> {
+    let livewire = resolve::<crate::Livewire>().await?;
+    let options = crate::Mount { loading: crate::nested::Loading::Lazy, ..crate::Mount::default() };
+    let mounted = livewire.mount(component, options).await?;
+
+    Ok(Testable {
+        encoded: mounted.snapshot.encode(&livewire.key),
+        snapshot: mounted.snapshot,
+        html: mounted.html,
+        effects: mounted.effects,
+        returns: Vec::new(),
+        errors: mounted.errors,
+        render_skipped: false,
+        failed_rules: mounted.failed_rules,
+        component: PhantomData,
+    })
+}
+
 /// Mounts a component as if its page had been opened with a query string.
 /// PHP: `Livewire::withQueryParams([...])->test(...)`.
 ///
@@ -53,7 +77,8 @@ pub async fn test<C: Component>(component: C) -> Result<Testable<C>> {
 /// Fails as [`mount`](crate::mount) does.
 pub async fn test_with_query<C: Component>(component: C, query: &str) -> Result<Testable<C>> {
     let livewire = resolve::<crate::Livewire>().await?;
-    let mounted = livewire.mount(component, &crate::parse_query(query)).await?;
+    let options = crate::Mount { query: crate::parse_query(query), ..crate::Mount::default() };
+    let mounted = livewire.mount(component, options).await?;
 
     Ok(Testable {
         encoded: mounted.snapshot.encode(&livewire.key),

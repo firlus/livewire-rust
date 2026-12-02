@@ -12,6 +12,7 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     let mut name: Option<LitStr> = None;
     let mut locked: Vec<LitStr> = Vec::new();
     let mut url: Option<syn::ExprArray> = None;
+    let mut reactive: Vec<LitStr> = Vec::new();
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
             name = Some(meta.value()?.parse()?);
@@ -20,6 +21,12 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
             let list: syn::ExprArray = meta.value()?.parse()?;
             for element in list.elems {
                 locked.push(syn::parse2(quote!(#element))?);
+            }
+            Ok(())
+        } else if meta.path.is_ident("reactive") {
+            let list: syn::ExprArray = meta.value()?.parse()?;
+            for element in list.elems {
+                reactive.push(syn::parse2(quote!(#element))?);
             }
             Ok(())
         } else if meta.path.is_ident("url") {
@@ -54,7 +61,7 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
         function.attrs = kept;
     }
 
-    match expand(&block, name, &locked, &listeners, &renderless, url.as_ref()) {
+    match expand(&block, name, &locked, &reactive, &listeners, &renderless, url.as_ref()) {
         Ok(tokens) => tokens.into(),
         Err(error) => {
             let error = error.to_compile_error();
@@ -67,6 +74,7 @@ fn expand(
     block: &ItemImpl,
     name: Option<LitStr>,
     locked: &[LitStr],
+    reactive: &[LitStr],
     listeners: &[(LitStr, String)],
     renderless: &[String],
     url: Option<&syn::ExprArray>,
@@ -211,6 +219,14 @@ fn expand(
             }
         }
     });
+    let placeholder = named("placeholder").map(|function| {
+        let ident = &function.sig.ident;
+        quote! {
+            fn placeholder(&self) -> ::livewire::__private::Html {
+                Self::#ident(self)
+            }
+        }
+    });
     let rules = named("rules").map(|function| {
         let ident = &function.sig.ident;
         quote! {
@@ -228,10 +244,12 @@ fn expand(
         impl #impl_generics ::livewire::Component for #ty #where_clause {
             const NAME: &'static str = #name;
             const LOCKED: &'static [&'static str] = &[#(#locked),*];
+            const REACTIVE: &'static [&'static str] = &[#(#reactive),*];
             const RENDERLESS: &'static [&'static str] = &[#(#renderless),*];
             #url
             #exception
             #rules
+            #placeholder
             const LISTENERS: &'static [(&'static str, &'static str)] = &[#((#listener_events, #listener_methods)),*];
 
             #(#hooks)*
@@ -277,7 +295,7 @@ fn invoke(function: &ImplItemFn, arguments: &[Tokens]) -> Tokens {
 
 fn is_hook(name: &str) -> bool {
     HOOKS.contains(&name)
-        || matches!(name, "render" | "updating" | "updated" | "exception" | "rules")
+        || matches!(name, "render" | "updating" | "updated" | "exception" | "rules" | "placeholder")
         || ["updating_", "updated_", "hydrate_", "dehydrate_"].iter().any(|prefix| name.starts_with(prefix))
 }
 

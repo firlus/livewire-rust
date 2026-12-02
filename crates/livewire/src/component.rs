@@ -50,6 +50,10 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// `#[on("event")]` attributes on methods.
     const LISTENERS: &'static [(&'static str, &'static str)] = &[];
 
+    /// Properties a parent keeps up to date: when the parent renders this component again with
+    /// a different value, the component takes it. PHP: `#[Reactive]`.
+    const REACTIVE: &'static [&'static str] = &[];
+
     /// Methods after which the component need not render again. PHP: `#[Renderless]`.
     /// `#[livewire::component]` fills this in from `#[renderless]` attributes on methods.
     const RENDERLESS: &'static [&'static str] = &[];
@@ -119,6 +123,12 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
         async { Ok(()) }
     }
 
+    /// What the page shows while a lazy or deferred component has not loaded yet. It needs one
+    /// root element.
+    fn placeholder(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+
     /// The component's HTML. It must have exactly one root element.
     fn render(&self, context: &Context<'_>) -> impl Future<Output = Result<Html>> + Send;
 
@@ -151,6 +161,7 @@ pub type Errors = BTreeMap<String, Vec<String>>;
 pub struct Context<'a> {
     pub(crate) id: &'a str,
     pub(crate) errors: &'a Errors,
+    pub(crate) nested: Option<&'a crate::nested::Nested<'a>>,
 }
 
 impl Context<'_> {
@@ -185,6 +196,8 @@ pub(crate) trait AnyComponent: Send + Sync {
     fn locked(&self) -> &'static [&'static str];
     fn listeners(&self) -> &'static [(&'static str, &'static str)];
     fn renderless(&self) -> &'static [&'static str];
+    fn reactive(&self) -> &'static [&'static str];
+    fn mount(&mut self) -> BoxFuture<'_, Result<()>>;
     fn exception<'a>(&'a mut self, error: &'a laravel::Error) -> BoxFuture<'a, bool>;
     fn boot(&mut self) -> BoxFuture<'_, Result<()>>;
     fn hydrate(&mut self) -> BoxFuture<'_, Result<()>>;
@@ -217,6 +230,14 @@ impl<C: Component> AnyComponent for C {
 
     fn renderless(&self) -> &'static [&'static str] {
         C::RENDERLESS
+    }
+
+    fn reactive(&self) -> &'static [&'static str] {
+        C::REACTIVE
+    }
+
+    fn mount(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Component::mount(self))
     }
 
     fn exception<'a>(&'a mut self, error: &'a laravel::Error) -> BoxFuture<'a, bool> {

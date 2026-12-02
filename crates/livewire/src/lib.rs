@@ -20,6 +20,7 @@ mod component;
 mod config;
 mod effects;
 mod guard;
+mod nested;
 mod props;
 #[doc(hidden)]
 pub mod __private;
@@ -156,6 +157,21 @@ pub struct Livewire {
     checksum_failures: guard::ChecksumFailures,
 }
 
+/// How to mount a component.
+pub(crate) struct Mount {
+    /// The page's query string, for URL-tracked properties.
+    pub(crate) query: Map<String, Value>,
+    /// The key that tells the component apart from its siblings, when it is a child.
+    pub(crate) key: Option<String>,
+    pub(crate) loading: nested::Loading,
+}
+
+impl Default for Mount {
+    fn default() -> Self {
+        Self { query: Map::new(), key: None, loading: nested::Loading::Now }
+    }
+}
+
 /// A component rendered for the first time.
 pub(crate) struct Mounted {
     pub(crate) snapshot: Snapshot,
@@ -213,25 +229,29 @@ impl Call {
 
 impl Livewire {
     /// Renders a component for the first time, with the attributes the client boots from.
-    /// Returns its snapshot, its HTML and the effects of mounting it.
-    pub(crate) async fn mount<C: Component>(
-        &self,
-        mut component: C,
-        query: &Map<String, Value>,
-    ) -> Result<Mounted> {
+    pub(crate) async fn mount<C: Component>(&self, mut component: C, options: Mount) -> Result<Mounted> {
         let id = laravel::str::random(20);
         let effects = Effects::new(&id, Errors::new());
+        let nested = nested::Nested::new(self, None);
+        let lazy = options.loading != nested::Loading::Now;
 
         let html = effects
             .scope(async {
+                if lazy {
+                    // A component that loads later only shows its placeholder for now; `mount`
+                    // and the first render wait for the client to ask.
+                    return Ok(component.placeholder().to_string());
+                }
+
                 component.boot().await?;
-                read_url_properties(&mut component, query)?;
-                component.mount().await?;
+                read_url_properties(&mut component, &options.query)?;
+                Component::mount(&mut component).await?;
                 component.booted().await?;
 
                 component.rendering().await?;
                 let errors = effects.errors();
-                let html = Component::render(&component, &Context { id: &id, errors: &errors }).await?.to_string();
+                let context = Context { id: &id, errors: &errors, nested: Some(&nested) };
+                let html = Component::render(&component, &context).await?.to_string();
                 component.rendered().await?;
                 component.dehydrate().await?;
 
@@ -240,15 +260,21 @@ impl Livewire {
             .await?;
 
         let mut snapshot = Snapshot::new(&id, C::NAME, &AnyComponent::state(&component)?);
+        snapshot.memo.insert("children".into(), nested.for_memo(true));
         let mut sent = Map::new();
-        if !C::URL.is_empty() {
-            let tracked: Map<String, Value> = C::URL.iter().map(|url| (url.property.to_owned(), url.effect())).collect();
-            sent.insert("url".into(), Value::Object(tracked));
-        }
-        if !C::LISTENERS.is_empty() {
-            let mut events: Vec<&str> = C::LISTENERS.iter().map(|(event, _)| *event).collect();
-            events.dedup();
-            sent.insert("listeners".into(), json!(events));
+        if lazy {
+            snapshot.memo.insert("lazyLoaded".into(), Value::Bool(false));
+            snapshot.memo.insert("lazyIsolated".into(), Value::Bool(true));
+        } else {
+            if !C::URL.is_empty() {
+                let tracked: Map<String, Value> = C::URL.iter().map(|url| (url.property.to_owned(), url.effect())).collect();
+                sent.insert("url".into(), Value::Object(tracked));
+            }
+            if !C::LISTENERS.is_empty() {
+                let mut events: Vec<&str> = C::LISTENERS.iter().map(|(event, _)| *event).collect();
+                events.dedup();
+                sent.insert("listeners".into(), json!(events));
+            }
         }
         {
             let mut inner = effects.lock();
@@ -260,15 +286,23 @@ impl Livewire {
         }
         let sent = Value::Object(sent);
 
-        let html = with_root_attributes(
-            &html,
-            &[
-                ("wire:snapshot", &snapshot.encode(&self.key)),
-                ("wire:effects", &sent.to_string()),
-                ("wire:id", &id),
-                ("wire:name", C::NAME),
-            ],
-        )?;
+        let encoded = snapshot.encode(&self.key);
+        let effects_attribute = sent.to_string();
+        let mut attributes = vec![
+            ("wire:snapshot", encoded.as_str()),
+            ("wire:effects", effects_attribute.as_str()),
+            ("wire:id", id.as_str()),
+            ("wire:name", C::NAME),
+        ];
+        if let Some(key) = &options.key {
+            attributes.push(("wire:key", key));
+        }
+        match options.loading {
+            nested::Loading::Now => {}
+            nested::Loading::Lazy => attributes.push(("x-intersect", "$wire.__lazyLoad()")),
+            nested::Loading::Deferred => attributes.push(("x-init", "$wire.__lazyLoad()")),
+        }
+        let html = with_root_attributes(&html, &attributes)?;
 
         let mut inner = effects.lock();
         Ok(Mounted {
@@ -345,12 +379,48 @@ impl Livewire {
         let mut component = hydrate(snapshot.state())?;
         let id = snapshot.id().to_owned();
         let effects = Effects::new(&id, errors_in(&snapshot.memo));
+        let nested = nested::Nested::new(self, Some(&snapshot.memo));
+        // A lazy component that has not loaded yet has not been mounted either.
+        let mut waiting_to_load = snapshot.memo.get("lazyLoaded") == Some(&Value::Bool(false));
+
+        // A parent rendered earlier in this request may have passed new values for the
+        // properties it keeps up to date. They are set before any hook runs.
+        let mut passed = Vec::new();
+        if let Some(from_parent) = nested::passed_to(&id) {
+            let mut state = component.state()?;
+            for property in component.reactive() {
+                if let Some(new) = from_parent.get(*property)
+                    && state.get(*property) != Some(new)
+                {
+                    let old = state.insert((*property).to_owned(), new.clone()).unwrap_or(Value::Null);
+                    passed.push(((*property).to_owned(), old, new.clone()));
+                }
+            }
+            if !passed.is_empty() {
+                component.replace(state)?;
+            }
+        }
 
         let (html, returns) = effects
             .scope(async {
                 component.boot().await?;
-                component.hydrate().await?;
+                if !waiting_to_load {
+                    component.hydrate().await?;
+                }
                 component.booted().await?;
+
+                // `updating` sees the value the property had, `updated` the one it has now.
+                for (property, old, new) in &passed {
+                    let mut state = component.state()?;
+                    state.insert(property.clone(), old.clone());
+                    component.replace(state)?;
+                    component.updating(property, new).await?;
+                    // The hook may have changed the component, so start from its state again.
+                    let mut state = component.state()?;
+                    state.insert(property.clone(), new.clone());
+                    component.replace(state)?;
+                    component.updated(property, new).await?;
+                }
 
                 for (path, value) in updates {
                     match self.apply_update(&mut *component, path, value).await {
@@ -375,6 +445,14 @@ impl Livewire {
                             self.apply_update(&mut *component, path, value).await.map(|()| Value::Null)
                         }
                         "__dispatch" => dispatch_to_listener(&mut *component, &call.params, &mut handle).await,
+                        "__lazyLoad" => {
+                            // The first call mounts the component; a repeated one changes nothing.
+                            if waiting_to_load {
+                                waiting_to_load = false;
+                                component.mount().await?;
+                            }
+                            Ok(Value::Null)
+                        }
                         method if method.starts_with('$') || method.starts_with("__") => {
                             return Err(abort_with(404, format!("`{method}` is not supported yet.")));
                         }
@@ -405,7 +483,8 @@ impl Livewire {
                 } else {
                     component.rendering().await?;
                     let errors = effects.errors();
-                    let html = component.render(&Context { id: &id, errors: &errors }).await?.to_string();
+                    let context = Context { id: &id, errors: &errors, nested: Some(&nested) };
+                    let html = component.render(&context).await?.to_string();
                     component.rendered().await?;
                     Some(with_root_attributes(&html, &[("wire:id", &id), ("wire:name", &name)])?)
                 };
@@ -419,6 +498,10 @@ impl Livewire {
         let mut next = Snapshot::new(&id, &name, &component.state()?);
         next.memo = snapshot.memo;
         next.memo.insert("errors".into(), errors_for_memo(&inner.errors));
+        next.memo.insert("children".into(), nested.for_memo(html.is_some() && !inner.skip_render));
+        if next.memo.contains_key("lazyLoaded") {
+            next.memo.insert("lazyLoaded".into(), Value::Bool(!waiting_to_load));
+        }
 
         let mut sent = Map::new();
         sent.insert("returns".into(), json!(returns));
@@ -575,9 +658,34 @@ fn errors_for_memo(errors: &Errors) -> Value {
 /// `mount` fails, or its HTML has no root element.
 pub async fn mount<C: Component>(component: C) -> Result<Html> {
     let livewire = resolve::<Livewire>().await?;
-    let html = livewire.mount(component, &current_query()).await?.html;
+    let html = livewire.mount(component, Mount { query: current_query(), ..Mount::default() }).await?.html;
 
     Ok(Html::raw(html))
+}
+
+/// Renders a component that loads when it scrolls into view. Until then the page shows its
+/// `placeholder`, and `mount` has not run. PHP: `<livewire:name lazy />`.
+///
+/// # Errors
+///
+/// As [`mount`].
+pub async fn mount_lazy<C: Component>(component: C) -> Result<Html> {
+    let livewire = resolve::<Livewire>().await?;
+    let options = Mount { loading: nested::Loading::Lazy, ..Mount::default() };
+
+    Ok(Html::raw(livewire.mount(component, options).await?.html))
+}
+
+/// Renders a component that loads right after the page has. PHP: `<livewire:name defer />`.
+///
+/// # Errors
+///
+/// As [`mount`].
+pub async fn mount_deferred<C: Component>(component: C) -> Result<Html> {
+    let livewire = resolve::<Livewire>().await?;
+    let options = Mount { loading: nested::Loading::Deferred, ..Mount::default() };
+
+    Ok(Html::raw(livewire.mount(component, options).await?.html))
 }
 
 /// The script tag that loads Livewire's client. Put it once at the end of the page's `<body>`.
@@ -667,24 +775,29 @@ pub async fn update(livewire: laravel::container::Inject<Livewire>, request: lar
         return Err(laravel::Error::new(422, TooManyComponents { count: requested.len(), max }));
     }
 
-    let mut components = Vec::with_capacity(requested.len());
-    for component in &requested {
-        let updated = match livewire.update(&component.snapshot, &component.updates, &component.calls).await {
-            Ok(updated) => updated,
-            Err(error) => {
-                if error.is::<CorruptComponentPayload>() {
-                    livewire.checksum_failures.record(address);
+    // Components are handled in the order sent, parents before their children, so a parent can
+    // pass new values to a child later in the same request.
+    nested::request(async {
+        let mut components = Vec::with_capacity(requested.len());
+        for component in &requested {
+            let updated = match livewire.update(&component.snapshot, &component.updates, &component.calls).await {
+                Ok(updated) => updated,
+                Err(error) => {
+                    if error.is::<CorruptComponentPayload>() {
+                        livewire.checksum_failures.record(address);
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
-        };
-        components.push(json!({
-            "snapshot": updated.encoded,
-            "effects": updated.effects,
-        }));
-    }
+            };
+            components.push(json!({
+                "snapshot": updated.encoded,
+                "effects": updated.effects,
+            }));
+        }
 
-    Ok(Json(json!({ "components": components, "assets": [] })))
+        Ok(Json(json!({ "components": components, "assets": [] })))
+    })
+    .await
 }
 
 /// Adds attributes to the root element of a component's HTML.
