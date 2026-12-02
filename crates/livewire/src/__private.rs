@@ -61,6 +61,21 @@ fn snake(path: &str) -> String {
     snake
 }
 
+/// Turns a `Redirect` a method returned into the redirect effect. The method then returns
+/// nothing to the browser.
+pub fn redirect(redirect: laravel::http::Redirect) -> Result<Value> {
+    use laravel::http::IntoResponse as _;
+
+    let response = redirect.into_response();
+    let location = response.headers().get("location").and_then(|location| location.to_str().ok());
+    match location {
+        Some(location) => crate::effects().redirect(location),
+        None => return Err(abort_with(500, "The redirect a method returned has no location.")),
+    }
+
+    Ok(Value::Null)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,19 +91,4 @@ mod tests {
         assert_eq!(hook_key("foo", "bar"), None);
         assert_eq!(hook_key("food", "foo"), None);
     }
-}
-
-/// Turns a `Redirect` a method returned into the redirect effect. The method then returns
-/// nothing to the browser.
-pub fn redirect(redirect: laravel::http::Redirect) -> Result<Value> {
-    use laravel::http::IntoResponse as _;
-
-    let response = redirect.into_response();
-    let location = response.headers().get("location").and_then(|location| location.to_str().ok());
-    match location {
-        Some(location) => crate::effects().redirect(location),
-        None => return Err(abort_with(500, "The redirect a method returned has no location.")),
-    }
-
-    Ok(Value::Null)
 }

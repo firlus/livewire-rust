@@ -142,6 +142,27 @@ Read `crates/livewire/src/lib.rs` for the full list of exports. The ones transla
 | `#[Locked]` on a nested path | `locked = ["form.id"]` |
 | config `livewire.payload.max_calls` etc. | build the app with `.with_config(\|config, _\| config.section_mut::<livewire::LivewireConfig>().max_calls = Some(3))` |
 
+More, added later:
+
+| PHP | Rust |
+|---|---|
+| a child component in a view (`<livewire:child :key="..." />`, `@livewire(...)`) | `context.child("key", Child { .. }).await?` inside an async `render(&self, context: &Context<'_>) -> Result<Html>`; lazy and deferred: `context.lazy_child(..)`, `context.deferred_child(..)` |
+| `#[Reactive]` on a property | `#[livewire::component(reactive = ["prop"])]`; needs a request that carries parent and child, see `crates/livewire/tests/nesting.rs` |
+| `Livewire::test(X::class, ['lazy' => true])` | `livewire::testing::test_lazy(X::default()).await?`, then `.call("__lazyLoad", []).await?` |
+| `placeholder()` | `fn placeholder(&self) -> Html` in the block |
+| a method returning `redirect('/x')` | a method returning `laravel::http::Redirect` (`Redirect::to("/x")`) |
+| config `livewire.render_on_redirect` | `LivewireConfig::render_on_redirect` |
+| a class-level `#[On('event')]` (re-render on the event) | `#[livewire::component(refresh_on = ["event"])]` |
+| `#[On('post-updated.{post.id}')]` | the same string in `#[on("...")]`; `{path}` is read from the component's properties |
+| a component as a route's response, with `mount` redirecting | a route handler returning `livewire::response(X::default()).await` |
+| `$validator->sometimes(field, rules, fn ($input) => ..)` | `Rules::new().field_when(field, rules, \|state\| ..)` |
+| `withValidator(fn ($v) => $v->after(..))` | `Rules::new()...after(\|state, failures\| failures.add("path", "message"))` |
+| `prepareForValidation()` | `Rules::new()...prepare(\|data\| { data.insert(..); })` |
+| `$validationCustomValues` | `Rules::new()...value("field", "value", "shown as")` |
+| rules `alpha_dash`, `required_without`, `in_array`, `gte` | the same names in the string syntax |
+| `MissingRulesException` | `error.is::<livewire::MissingRules>()` |
+| `assertHasErrors(['items.*.name'])` | wildcards work in `assert_has_errors` and `assert_has_no_error` |
+
 Requests to the HTTP endpoint need the client's header: `app.post(livewire::UPDATE_URI).header("X-Livewire", "true").json(..)`. The signed snapshot of a component under test is `component.encoded()`.
 
 Errors are typed where upstream throws a named exception: `error.is::<livewire::CannotUpdateLockedProperty>()`, `CorruptComponentPayload`, `MethodNotFound`, `PayloadTooLarge`, `TooManyComponents`, `TooManyCalls`, `PathTooDeep`, `TooManyInvalidRequests`.
