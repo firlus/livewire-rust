@@ -26,6 +26,7 @@ mod props;
 pub mod __private;
 mod session;
 mod snapshot;
+pub mod uploads;
 mod url;
 mod validation;
 pub mod testing;
@@ -52,6 +53,7 @@ pub use crate::guard::{
 pub use crate::props::{all, except, fill, only, pull, pull_all, reset, reset_all, reset_except};
 pub use crate::session::session;
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
+pub use crate::uploads::TemporaryUpload;
 pub use crate::url::{Url, parse_query};
 pub use crate::validation::{
     Failures, IntoRules, MissingRules, Rule, Rules, validate, validate_only, validate_only_with, validate_with,
@@ -149,6 +151,8 @@ impl ServiceProvider for LivewireServiceProvider {
         app.routing().assets("livewire", laravel::embed!("public"));
         app.routing().web(|route| {
             route.post(UPDATE_URI, update);
+            route.post(uploads::UPLOAD_URI, uploads::upload);
+            route.get(&format!("{}/{{filename}}", uploads::PREVIEW_URI), uploads::preview);
         });
     }
 }
@@ -241,8 +245,7 @@ impl Livewire {
         let nested = nested::Nested::new(self, None);
         let lazy = options.loading != nested::Loading::Now;
 
-        let html = effects
-            .scope(async {
+        let html = uploads::with_key(&self.key, effects.scope(async {
                 if lazy {
                     // A component that loads later only shows its placeholder for now; `mount`
                     // and the first render wait for the client to ask.
@@ -269,10 +272,11 @@ impl Livewire {
                 component.dehydrate().await?;
 
                 Ok::<_, laravel::Error>(html)
-            })
+            }))
             .await?;
 
-        let mut snapshot = Snapshot::new(&id, C::NAME, &AnyComponent::state(&component)?);
+        let state = uploads::with_key_sync(&self.key, || AnyComponent::state(&component))?;
+        let mut snapshot = Snapshot::new(&id, C::NAME, &state);
         snapshot.memo.insert("children".into(), nested.for_memo(true));
         let mut sent = Map::new();
         if lazy {
@@ -385,6 +389,16 @@ impl Livewire {
         updates: &Map<String, Value>,
         calls: &[Call],
     ) -> Result<Updated> {
+        uploads::with_key(&self.key, self.update_component(snapshot, hydrate, updates, calls)).await
+    }
+
+    async fn update_component(
+        &self,
+        snapshot: Snapshot,
+        hydrate: Hydrator,
+        updates: &Map<String, Value>,
+        calls: &[Call],
+    ) -> Result<Updated> {
         let name = snapshot.name().to_owned();
         if let Some(max) = self.config.max_calls
             && calls.len() > max
@@ -451,7 +465,8 @@ impl Livewire {
                 let mut renderless = !calls.is_empty();
                 for call in calls {
                     let mut handle = effects.clone();
-                    renderless &= call.metadata.get("renderless") == Some(&Value::Bool(true))
+                    renderless &= call.method == "_startUpload"
+                        || call.metadata.get("renderless") == Some(&Value::Bool(true))
                         || is_renderless(&*component, &call.method, &call.params);
                     let outcome = match call.method.as_str() {
                         "$refresh" | "$commit" => Ok(Value::Null),
@@ -462,6 +477,17 @@ impl Livewire {
                             self.apply_update(&mut *component, path, value).await.map(|()| Value::Null)
                         }
                         "__dispatch" => dispatch_to_listener(&mut *component, &call.params, &mut handle).await,
+                        "_startUpload" => {
+                            // The browser asks where to send a file; the answer is an event
+                            // only this component hears.
+                            let name = call.params.first().cloned().unwrap_or(Value::Null);
+                            let url = uploads::signed_url(&self.key, uploads::UPLOAD_URI);
+                            handle.dispatch_self("upload:generatedSignedUrl", json!({ "name": name, "url": url }));
+                            Ok(Value::Null)
+                        }
+                        "_finishUpload" => self.finish_upload(&mut *component, &call.params, &handle).await,
+                        "_uploadErrored" => upload_errored(&call.params, &handle),
+                        "_removeUpload" => self.remove_upload(&mut *component, &call.params, &handle).await,
                         "__lazyLoad" => {
                             // The first call mounts the component; a repeated one changes nothing.
                             if waiting_to_load {
@@ -634,6 +660,95 @@ impl Livewire {
 
         component.updated(path, value).await
     }
+}
+
+impl Livewire {
+    /// The browser says its files are stored: the property takes signed references to them.
+    /// The client sends the property's name, the signed file names, whether the input takes
+    /// several files, and whether to add to the files already there.
+    async fn finish_upload(&self, component: &mut dyn AnyComponent, params: &[Value], effects: &Effects) -> Result<Value> {
+        let (Some(Value::String(name)), Some(Value::Array(signed))) = (params.first(), params.get(1)) else {
+            return Err(abort_with(422, "`_finishUpload` takes a property name and the uploaded files."));
+        };
+        let multiple = params.get(2).and_then(Value::as_bool).unwrap_or(false);
+        let append = params.get(3).and_then(Value::as_bool).unwrap_or(true);
+
+        let mut filenames = Vec::with_capacity(signed.len());
+        for signed in signed {
+            let filename = signed.as_str().and_then(|signed| uploads::verify_filename(&self.key, signed));
+            filenames.push(filename.ok_or_else(|| abort_with(403, "Invalid upload reference."))?);
+        }
+        let references: Vec<Value> =
+            filenames.iter().map(|filename| json!(format!("livewire-file:{}", uploads::sign_filename(&self.key, filename)))).collect();
+        effects.dispatch_self("upload:finished", json!({ "name": name, "tmpFilenames": filenames }));
+
+        let current = component.state()?.get(name.split('.').next().unwrap_or(name)).cloned();
+        let existing = match (&current, name.contains('.')) {
+            (Some(Value::Array(existing)), false) => Some(existing.clone()),
+            _ => None,
+        };
+        // A list property collects files; anything else holds the one file.
+        let value = match existing {
+            Some(mut existing) if append || !multiple => {
+                existing.extend(references);
+                Value::Array(existing)
+            }
+            _ if multiple => Value::Array(references),
+            _ => references.into_iter().next().unwrap_or(Value::Null),
+        };
+        self.apply_update(component, name, &value).await?;
+
+        Ok(Value::Null)
+    }
+
+    /// The browser removes one uploaded file from a property.
+    async fn remove_upload(&self, component: &mut dyn AnyComponent, params: &[Value], effects: &Effects) -> Result<Value> {
+        let (Some(Value::String(name)), Some(Value::String(filename))) = (params.first(), params.get(1)) else {
+            return Err(abort_with(422, "`_removeUpload` takes a property name and a file name."));
+        };
+        let refers_to = |reference: &Value| {
+            reference
+                .as_str()
+                .and_then(|reference| reference.strip_prefix("livewire-file:"))
+                .and_then(|signed| uploads::verify_filename(&self.key, signed))
+                .is_some_and(|stored| stored == *filename)
+        };
+
+        let value = match component.state()?.get(name) {
+            Some(Value::Array(references)) if references.iter().any(&refers_to) => {
+                Value::Array(references.iter().filter(|reference| !refers_to(reference)).cloned().collect())
+            }
+            Some(reference) if refers_to(reference) => Value::Null,
+            _ => return Ok(Value::Null),
+        };
+        laravel::storage::delete(&format!("{}/{filename}", uploads::DIRECTORY)).await?;
+        effects.dispatch_self("upload:removed", json!({ "name": name, "tmpFilename": filename }));
+        self.apply_update(component, name, &value).await?;
+
+        Ok(Value::Null)
+    }
+}
+
+/// The browser reports that an upload failed. The upload endpoint's validation errors, which
+/// are about `files`, become errors of the property.
+fn upload_errored(params: &[Value], effects: &Effects) -> Result<Value> {
+    let Some(Value::String(name)) = params.first() else {
+        return Err(abort_with(422, "`_uploadErrored` takes a property name."));
+    };
+    let multiple = params.get(2).and_then(Value::as_bool).unwrap_or(false);
+    effects.dispatch_self("upload:errored", json!({ "name": name }));
+
+    let reported: Option<Errors> = params
+        .get(1)
+        .and_then(Value::as_str)
+        .map(|errors| if multiple { errors.replace("files", name) } else { errors.replace("files.0", name) })
+        .and_then(|errors| serde_json::from_str::<Value>(&errors).ok())
+        .and_then(|errors| serde_json::from_value(errors.get("errors")?.clone()).ok());
+    let errors = reported
+        .filter(|errors| !errors.is_empty())
+        .unwrap_or_else(|| Errors::from([(name.clone(), vec![format!("The {name} failed to upload.")])]));
+
+    Err(effects.invalid(errors))
 }
 
 /// The locked entry that forbids setting `path`, if any. An entry forbids the property

@@ -33,6 +33,7 @@ pub struct Testable<C: Component> {
     errors: Errors,
     render_skipped: bool,
     failed_rules: BTreeMap<String, Vec<String>>,
+    key: Vec<u8>,
     component: PhantomData<C>,
 }
 
@@ -65,6 +66,7 @@ pub async fn test_lazy<C: Component>(component: C) -> Result<Testable<C>> {
         errors: mounted.errors,
         render_skipped: false,
         failed_rules: mounted.failed_rules,
+        key: livewire.key.clone(),
         component: PhantomData,
     })
 }
@@ -89,6 +91,7 @@ pub async fn test_with_query<C: Component>(component: C, query: &str) -> Result<
         errors: mounted.errors,
         render_skipped: false,
         failed_rules: mounted.failed_rules,
+        key: livewire.key.clone(),
         component: PhantomData,
     })
 }
@@ -118,6 +121,30 @@ impl<C: Component> Testable<C> {
         self.request(updates, calls).await
     }
 
+    /// Uploads a file to a property, as a file input bound with `wire:model` does: the file is
+    /// stored as a temporary upload and the property takes a reference to it.
+    /// PHP: `->set('photo', UploadedFile::fake()->image('avatar.png'))`.
+    pub async fn upload(self, property: &str, client_name: &str, contents: impl Into<Vec<u8>>) -> Result<Self> {
+        self.upload_many(property, vec![(client_name.to_owned(), contents.into())], false).await
+    }
+
+    /// Uploads several files to a property that holds a list, as a file input with `multiple`
+    /// does.
+    pub async fn upload_multiple(self, property: &str, files: Vec<(String, Vec<u8>)>) -> Result<Self> {
+        self.upload_many(property, files, true).await
+    }
+
+    async fn upload_many(self, property: &str, files: Vec<(String, Vec<u8>)>, multiple: bool) -> Result<Self> {
+        let livewire = resolve::<crate::Livewire>().await?;
+        let mut signed = Vec::with_capacity(files.len());
+        for (client_name, contents) in files {
+            let filename = crate::uploads::store_temporary(&client_name, contents).await?;
+            signed.push(Value::String(crate::uploads::sign_filename(&livewire.key, &filename)));
+        }
+
+        self.call("_finishUpload", [Value::String(property.to_owned()), Value::Array(signed), Value::Bool(multiple)]).await
+    }
+
     /// Re-renders the component without changing it.
     pub async fn refresh(self) -> Result<Self> {
         self.call("$refresh", []).await
@@ -144,7 +171,9 @@ impl<C: Component> Testable<C> {
 
     /// The component as it is after the last step.
     pub fn instance(&self) -> C {
-        from_state(self.snapshot.state()).expect("the component should hydrate from its own snapshot")
+        // Upload references are signed, so reading them back needs the key they were signed with.
+        crate::uploads::with_key_sync(&self.key, || from_state(self.snapshot.state()))
+            .expect("the component should hydrate from its own snapshot")
     }
 
     /// The HTML of the last render.
