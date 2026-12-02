@@ -63,6 +63,7 @@ fn configure() -> ApplicationBuilder {
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
+                route.get("/gate", async || livewire::response(Gate::default()).await);
                 route.get("/counter", async || -> laravel::Result<Html> {
                     let counter = livewire::mount(Counter::default()).await?;
                     let scripts = livewire::scripts()?;
@@ -400,6 +401,77 @@ async fn components_validate_with_laravel_named_rules(_app: Application) -> lara
         .assert_has_errors(&["email"]);
 
     signup.set("email", "michi@example.com").await?.call("save", []).await?.assert_has_no_errors().assert_set("saved", true);
+
+    Ok(())
+}
+
+/// A component with a field that is not part of its snapshot.
+#[derive(Default, Serialize, Deserialize)]
+struct Draft {
+    title: String,
+    #[serde(skip)]
+    scratch: String,
+    seen: String,
+}
+
+#[livewire::component(name = "draft")]
+impl Draft {
+    fn boot(&mut self) {
+        self.scratch = "set in boot".to_owned();
+    }
+
+    fn updated(&mut self) {
+        self.seen = self.scratch.clone();
+    }
+
+    pub fn clear(&mut self) -> laravel::Result<()> {
+        self.scratch = "set in clear".to_owned();
+        livewire::fill(self, &json!({ "title": "filled" }))?;
+        self.seen = self.scratch.clone();
+        Ok(())
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+#[laravel::test(app = create)]
+async fn fields_outside_the_snapshot_survive_updates_within_a_request(_app: Application) -> laravel::Result<()> {
+    livewire::testing::test(Draft::default())
+        .await?
+        // `boot` set the field before the browser's update was applied; `updated` still sees it.
+        .set("title", "typed")
+        .await?
+        .assert_set("seen", "set in boot")
+        .call("clear", [])
+        .await?
+        .assert_set("title", "filled")
+        .assert_set("seen", "set in clear");
+
+    Ok(())
+}
+
+/// A component that sends guests away before it renders.
+#[derive(Default, Serialize, Deserialize)]
+struct Gate {}
+
+#[livewire::component(name = "gate")]
+impl Gate {
+    fn mount(&mut self, effects: &mut Effects) {
+        effects.redirect("/login");
+    }
+
+    fn render(&self) -> laravel::Result<Html> {
+        Err(laravel::abort_with(500, "a component that redirected in mount should not render"))
+    }
+}
+
+#[laravel::test(app = create)]
+async fn mount_can_redirect_instead_of_rendering(app: Application) -> laravel::Result<()> {
+    livewire::testing::test(Gate::default()).await?.assert_redirect_to("/login");
+
+    app.get("/gate").await.assert_redirect_to("/login");
 
     Ok(())
 }

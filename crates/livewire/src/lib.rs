@@ -248,11 +248,18 @@ impl Livewire {
                 Component::mount(&mut component).await?;
                 component.booted().await?;
 
-                component.rendering().await?;
-                let errors = effects.errors();
-                let context = Context { id: &id, errors: &errors, nested: Some(&nested) };
-                let html = Component::render(&component, &context).await?.to_string();
-                component.rendered().await?;
+                // `mount` may redirect or skip the first render; the page then gets an empty
+                // element for the client to attach to.
+                let html = if effects.lock().skip_render {
+                    "<div></div>".to_owned()
+                } else {
+                    component.rendering().await?;
+                    let errors = effects.errors();
+                    let context = Context { id: &id, errors: &errors, nested: Some(&nested) };
+                    let html = Component::render(&component, &context).await?.to_string();
+                    component.rendered().await?;
+                    html
+                };
                 component.dehydrate().await?;
 
                 Ok::<_, laravel::Error>(html)
@@ -354,12 +361,13 @@ impl Livewire {
 
     /// The error for a request that only a broken or hostile client sends. In debug mode it is
     /// reported, because there it usually means a bug in the application.
-    fn refuse(&self, status: u16, error: impl std::error::Error + Send + Sync + 'static) -> laravel::Error {
-        let error = laravel::Error::new(status, error);
+    fn refuse(&self, status: u16, error: impl std::error::Error + Clone + Send + Sync + 'static) -> laravel::Error {
         if self.debug {
-            laravel::report(error.clone());
+            // The framework reports server errors only, so the report carries a 500 while the
+            // client still gets `status`.
+            laravel::report(laravel::Error::new(500, error.clone()));
         }
-        error
+        laravel::Error::new(status, error)
     }
 
     async fn update_with(
@@ -535,10 +543,7 @@ fn read_url_properties<C: Component>(component: &mut C, query: &Map<String, Valu
 
         for candidate in url::candidates(parameter, &current) {
             let mut state = state.clone();
-            if set_path(&mut state, url.property, candidate).is_ok()
-                && let Ok(updated) = from_state::<C>(state)
-            {
-                *component = updated;
+            if set_path(&mut state, url.property, candidate).is_ok() && component::apply_state(component, state).is_ok() {
                 break;
             }
         }
@@ -661,6 +666,25 @@ pub async fn mount<C: Component>(component: C) -> Result<Html> {
     let html = livewire.mount(component, Mount { query: current_query(), ..Mount::default() }).await?.html;
 
     Ok(Html::raw(html))
+}
+
+/// Renders a component as a handler's response: its HTML, or an HTTP redirect when its `mount`
+/// redirected. Wrap the HTML in your page with [`mount`] instead when you build the page
+/// yourself and `mount` never redirects.
+///
+/// # Errors
+///
+/// As [`mount`].
+pub async fn response<C: Component>(component: C) -> Result<laravel::http::Response> {
+    use laravel::http::IntoResponse as _;
+
+    let livewire = resolve::<Livewire>().await?;
+    let mounted = livewire.mount(component, Mount { query: current_query(), ..Mount::default() }).await?;
+
+    Ok(match mounted.effects.get("redirect").and_then(Value::as_str) {
+        Some(url) => laravel::http::Redirect::to(url).into_response(),
+        None => Html::raw(mounted.html).into_response(),
+    })
 }
 
 /// Renders a component that loads when it scrolls into view. Until then the page shows its

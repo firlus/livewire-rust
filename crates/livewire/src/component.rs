@@ -298,9 +298,18 @@ impl<C: Component> AnyComponent for C {
     }
 
     fn replace(&mut self, state: Map<String, Value>) -> Result<()> {
-        *self = from_state::<C>(state)?;
-        Ok(())
+        apply_state(self, state)
     }
+}
+
+/// Sets a component's serialised fields from `state`, leaving its other fields (those marked
+/// `#[serde(skip)]`) as they are, like PHP's protected properties within a request.
+pub(crate) fn apply_state<C: Component>(component: &mut C, state: Map<String, Value>) -> Result<()> {
+    // Checked first on a copy, so a rejected state can't leave the component half changed.
+    from_state::<C>(state.clone())?;
+
+    serde::Deserialize::deserialize_in_place(Value::Object(state), component)
+        .map_err(|error| abort_with(422, format!("Livewire component `{}` rejected its state: {error}", C::NAME)))
 }
 
 pub(crate) fn from_state<C: Component>(state: Map<String, Value>) -> Result<C> {

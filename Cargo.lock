@@ -2339,6 +2339,7 @@ dependencies = [
  "laravel-rust",
  "livewire-rust-macros",
  "serde",
+ "serde_derive",
  "serde_json",
  "sha2 0.10.9",
  "tokio",

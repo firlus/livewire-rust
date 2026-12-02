@@ -6,7 +6,7 @@ use laravel::{Result, abort_with};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::component::{AnyComponent, Component, from_state, set_path};
+use crate::component::{AnyComponent, Component, apply_state, set_path};
 
 /// Every property of the component.
 pub fn all<C: Component>(component: &C) -> Result<Map<String, Value>> {
@@ -37,9 +37,7 @@ pub fn fill<C: Component>(component: &mut C, values: &impl Serialize) -> Result<
         // `set_path` refuses paths whose first segment is not a property.
         let _ = set_path(&mut state, &path, value);
     }
-    *component = from_state(state)?;
-
-    Ok(())
+    apply_state(component, state)
 }
 
 /// Puts the named properties back to the values a new component has. A dotted path resets one
@@ -53,9 +51,7 @@ pub fn reset<C: Component + Default>(component: &mut C, paths: &[&str]) -> Resul
             None => remove_path(&mut state, path),
         }
     }
-    *component = from_state(state)?;
-
-    Ok(())
+    apply_state(component, state)
 }
 
 /// Puts every property back to the value a new component has.
@@ -71,9 +67,7 @@ pub fn reset_except<C: Component + Default>(component: &mut C, keep: &[&str]) ->
             state.insert(name, value);
         }
     }
-    *component = from_state(state)?;
-
-    Ok(())
+    apply_state(component, state)
 }
 
 /// Returns the value at a property path and resets it.
