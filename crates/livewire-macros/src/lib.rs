@@ -13,6 +13,7 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     let mut locked: Vec<LitStr> = Vec::new();
     let mut url: Option<syn::ExprArray> = None;
     let mut reactive: Vec<LitStr> = Vec::new();
+    let mut refresh_on: Vec<LitStr> = Vec::new();
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
             name = Some(meta.value()?.parse()?);
@@ -27,6 +28,12 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
             let list: syn::ExprArray = meta.value()?.parse()?;
             for element in list.elems {
                 reactive.push(syn::parse2(quote!(#element))?);
+            }
+            Ok(())
+        } else if meta.path.is_ident("refresh_on") {
+            let list: syn::ExprArray = meta.value()?.parse()?;
+            for element in list.elems {
+                refresh_on.push(syn::parse2(quote!(#element))?);
             }
             Ok(())
         } else if meta.path.is_ident("url") {
@@ -60,6 +67,9 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
         }
         function.attrs = kept;
     }
+
+    // Events that only make the component render again. PHP: a class-level `#[On('event')]`.
+    listeners.extend(refresh_on.into_iter().map(|event| (event, "$refresh".to_owned())));
 
     match expand(&block, name, &locked, &reactive, &listeners, &renderless, url.as_ref()) {
         Ok(tokens) => tokens.into(),
@@ -197,12 +207,47 @@ fn expand(
             let call = quote!(Self::#ident(self, #(#arguments),*));
             let call = if function.sig.asyncness.is_some() { quote!(#call.await) } else { call };
             let call = if returns_result(function) { quote!(#call?) } else { call };
+            // A method that returns a `Redirect` redirects, as a handler would.
+            let finish = if returns_redirect(function) {
+                quote!(::livewire::__private::redirect(__returned))
+            } else {
+                quote!(::livewire::__private::returned(__returned))
+            };
             quote! {
                 #method => {
                     let __returned = #call;
-                    ::livewire::__private::returned(__returned)
+                    #finish
                 }
             }
+        });
+
+    // The names of each callable method's arguments, for events with named parameters.
+    let parameters = functions
+        .iter()
+        .filter(|function| {
+            let name = function.sig.ident.to_string();
+            let listens = listeners.iter().any(|(_, method)| *method == camel(&name));
+            (matches!(function.vis, Visibility::Public(_)) || listens) && !is_hook(&name)
+        })
+        .map(|function| {
+            let method = camel(&function.sig.ident.to_string());
+            let names: Vec<String> = function
+                .sig
+                .inputs
+                .iter()
+                .skip(1)
+                .filter_map(|argument| {
+                    let FnArg::Typed(argument) = argument else { return None };
+                    if is_effects(&argument.ty) {
+                        return None;
+                    }
+                    match &*argument.pat {
+                        syn::Pat::Ident(pattern) => Some(camel(pattern.ident.to_string().trim_start_matches('_'))),
+                        _ => Some(String::new()),
+                    }
+                })
+                .collect();
+            quote!((#method, &[#(#names),*]))
         });
 
     let url = url.map(|url| {
@@ -244,6 +289,7 @@ fn expand(
         impl #impl_generics ::livewire::Component for #ty #where_clause {
             const NAME: &'static str = #name;
             const LOCKED: &'static [&'static str] = &[#(#locked),*];
+            const PARAMETERS: &'static [(&'static str, &'static [&'static str])] = &[#(#parameters),*];
             const REACTIVE: &'static [&'static str] = &[#(#reactive),*];
             const RENDERLESS: &'static [&'static str] = &[#(#renderless),*];
             #url
@@ -304,6 +350,22 @@ fn returns_result(function: &ImplItemFn) -> bool {
     let Type::Path(path) = &**ty else { return false };
 
     path.path.segments.last().is_some_and(|segment| segment.ident == "Result")
+}
+
+/// Whether a method returns `Redirect` or a `Result` of one.
+fn returns_redirect(function: &ImplItemFn) -> bool {
+    let ReturnType::Type(_, ty) = &function.sig.output else { return false };
+    let Type::Path(path) = &**ty else { return false };
+    let Some(last) = path.path.segments.last() else { return false };
+    if last.ident == "Redirect" {
+        return true;
+    }
+    let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else { return false };
+
+    arguments.args.iter().any(|argument| {
+        matches!(argument, syn::GenericArgument::Type(Type::Path(inner))
+            if inner.path.segments.last().is_some_and(|segment| segment.ident == "Redirect"))
+    })
 }
 
 fn is_effects(ty: &Type) -> bool {

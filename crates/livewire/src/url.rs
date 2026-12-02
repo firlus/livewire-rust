@@ -75,13 +75,18 @@ pub(crate) fn candidates(parameter: &Value, current: &Value) -> Vec<Value> {
     let mut candidates = Vec::new();
     match parameter {
         Value::String(text) => {
-            if let Ok(decoded) = serde_json::from_str::<Value>(text) {
-                let finite = decoded.as_f64().is_none_or(f64::is_finite);
-                if finite && !decoded.is_null() {
-                    candidates.push(merged(current, decoded));
-                }
+            if let Ok(decoded) = serde_json::from_str::<Value>(text)
+                && decodes_safely(&decoded, current)
+            {
+                candidates.push(merged(current, decoded));
             }
             candidates.push(parameter.clone());
+        }
+        // A parameter without a value: nothing for a property that can be empty, otherwise
+        // empty text.
+        Value::Null => {
+            candidates.push(Value::Null);
+            candidates.push(Value::String(String::new()));
         }
         structured => candidates.push(merged(current, structured.clone())),
     }
@@ -89,7 +94,28 @@ pub(crate) fn candidates(parameter: &Value, current: &Value) -> Vec<Value> {
     candidates
 }
 
-/// `new` laid over `current`: maps merge key by key, everything else is replaced.
+/// Whether text read as JSON should be taken as that value rather than as the text it is.
+fn decodes_safely(decoded: &Value, current: &Value) -> bool {
+    match decoded {
+        Value::Null => false,
+        // A number is only a number if nothing is lost: an integer too large for 64 bits or an
+        // exponent that overflows stays the text the user wrote.
+        Value::Number(number) => {
+            number.as_i64().is_some() || number.as_u64().is_some() || {
+                let text = number.to_string();
+                let looks_fractional = text.contains(['.', 'e', 'E']);
+                looks_fractional && text.parse::<f64>().is_ok_and(f64::is_finite)
+            }
+        }
+        // Text that merely looks structured, such as `[123]`, stays text for a property that
+        // holds text.
+        Value::Array(_) | Value::Object(_) => !current.is_string(),
+        Value::Bool(_) | Value::String(_) => true,
+    }
+}
+
+/// `new` laid over `current`: maps merge key by key and lists position by position, everything
+/// else is replaced.
 fn merged(current: &Value, new: Value) -> Value {
     match (current, new) {
         (Value::Object(current), Value::Object(new)) => {
@@ -103,8 +129,31 @@ fn merged(current: &Value, new: Value) -> Value {
             }
             Value::Object(merged)
         }
+        (Value::Array(current), Value::Array(new)) => {
+            let mut merged = current.clone();
+            for (index, value) in new.into_iter().enumerate() {
+                match merged.get_mut(index) {
+                    Some(existing) => *existing = self::merged(existing, value),
+                    None => merged.push(value),
+                }
+            }
+            Value::Array(merged)
+        }
         (_, new) => new,
     }
+}
+
+/// The parameter a tracked property reads: its name as a key, or, for a dotted name such as
+/// `form.search`, the nested parameter `form[search]`.
+pub(crate) fn parameter<'a>(query: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    query.get(name).or_else(|| {
+        let mut segments = name.split('.');
+        let mut value = query.get(segments.next()?)?;
+        for segment in segments {
+            value = value.get(segment)?;
+        }
+        Some(value)
+    })
 }
 
 /// Parses a query string into a map, with `a[b]=1` and `a[]=1` as nested maps and lists. Every
@@ -191,8 +240,17 @@ mod tests {
         assert_eq!(candidates(&json!("5"), &json!(0)), [json!(5), json!("5")]);
         assert_eq!(candidates(&json!("hello"), &json!("")), [json!("hello")]);
         assert_eq!(candidates(&json!("true"), &json!(false)), [json!(true), json!("true")]);
-        // Overflowing scientific notation and `null` stay text.
+        // `null`, integers too large for 64 bits and overflowing exponents stay text.
         assert_eq!(candidates(&json!("null"), &json!("")), [json!("null")]);
+        assert_eq!(candidates(&json!("74350194073086909398128"), &json!(null)), [json!("74350194073086909398128")]);
+        assert_eq!(candidates(&json!("123456e7890"), &json!(null)), [json!("123456e7890")]);
+        // A number written with an exponent is still a number when it fits.
+        assert_eq!(candidates(&json!("1.5e3"), &json!(0.0))[0].as_f64(), Some(1500.0));
+        // Text that looks structured stays text where the property holds text.
+        assert_eq!(candidates(&json!("[123]"), &json!("")), [json!("[123]")]);
+        assert_eq!(candidates(&json!("[123]"), &json!([])), [json!([123]), json!("[123]")]);
+        // A parameter without a value.
+        assert_eq!(candidates(&json!(null), &json!("x")), [json!(null), json!("")]);
     }
 
     #[test]
@@ -200,5 +258,11 @@ mod tests {
         let current = json!({ "status": "all", "sort": "name" });
 
         assert_eq!(candidates(&json!({ "status": "open" }), &current), [json!({ "status": "open", "sort": "name" })]);
+        assert_eq!(candidates(&json!(["c"]), &json!(["a", "b"])), [json!(["c", "b"])]);
+
+        let Value::Object(query) = json!({ "form": { "search": "hello" }, "q": "x" }) else { unreachable!() };
+        assert_eq!(parameter(&query, "form.search"), Some(&json!("hello")));
+        assert_eq!(parameter(&query, "q"), Some(&json!("x")));
+        assert_eq!(parameter(&query, "missing.key"), None);
     }
 }

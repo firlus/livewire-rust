@@ -58,6 +58,10 @@ pub trait Component: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// `#[livewire::component]` fills this in from `#[renderless]` attributes on methods.
     const RENDERLESS: &'static [&'static str] = &[];
 
+    /// The parameter names of each callable method, so an event's named parameters reach the
+    /// right arguments. `#[livewire::component]` fills this in.
+    const PARAMETERS: &'static [(&'static str, &'static [&'static str])] = &[];
+
     /// Properties tracked in the page's query string. PHP: `#[Url]`.
     const URL: &'static [crate::url::Url] = &[];
 
@@ -194,7 +198,8 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub(crate) trait AnyComponent: Send + Sync {
     fn state(&self) -> Result<Map<String, Value>>;
     fn locked(&self) -> &'static [&'static str];
-    fn listeners(&self) -> &'static [(&'static str, &'static str)];
+    fn listeners(&self) -> Vec<(String, &'static str)>;
+    fn parameters(&self, method: &str) -> Option<&'static [&'static str]>;
     fn renderless(&self) -> &'static [&'static str];
     fn reactive(&self) -> &'static [&'static str];
     fn mount(&mut self) -> BoxFuture<'_, Result<()>>;
@@ -224,8 +229,12 @@ impl<C: Component> AnyComponent for C {
         C::LOCKED
     }
 
-    fn listeners(&self) -> &'static [(&'static str, &'static str)] {
-        C::LISTENERS
+    fn listeners(&self) -> Vec<(String, &'static str)> {
+        resolved_listeners(self)
+    }
+
+    fn parameters(&self, method: &str) -> Option<&'static [&'static str]> {
+        C::PARAMETERS.iter().find(|(name, _)| *name == method).map(|(_, parameters)| *parameters)
     }
 
     fn renderless(&self) -> &'static [&'static str] {
@@ -300,6 +309,33 @@ impl<C: Component> AnyComponent for C {
     fn replace(&mut self, state: Map<String, Value>) -> Result<()> {
         apply_state(self, state)
     }
+}
+
+/// The events a component listens for right now. A name may refer to the component's
+/// properties, as in `post-updated.{post.id}`; each `{path}` is replaced by the value there.
+pub(crate) fn resolved_listeners<C: Component>(component: &C) -> Vec<(String, &'static str)> {
+    let state = AnyComponent::state(component).map(Value::Object).unwrap_or(Value::Null);
+
+    C::LISTENERS
+        .iter()
+        .map(|(event, method)| {
+            let mut name = String::with_capacity(event.len());
+            let mut rest = *event;
+            while let Some(start) = rest.find('{') {
+                let Some(length) = rest[start..].find('}') else { break };
+                name.push_str(&rest[..start]);
+                let value = rest[start + 1..start + length].split('.').try_fold(&state, |value, segment| value.get(segment));
+                match value {
+                    Some(Value::String(text)) => name.push_str(text),
+                    Some(other) => name.push_str(&other.to_string()),
+                    None => {}
+                }
+                rest = &rest[start + length + 1..];
+            }
+            name.push_str(rest);
+            (name, *method)
+        })
+        .collect()
 }
 
 /// Sets a component's serialised fields from `state`, leaving its other fields (those marked

@@ -237,6 +237,7 @@ impl Livewire {
     pub(crate) async fn mount<C: Component>(&self, mut component: C, options: Mount) -> Result<Mounted> {
         let id = laravel::str::random(20);
         let effects = Effects::new(&id, Errors::new());
+        effects.lock().render_on_redirect = self.config.render_on_redirect;
         let nested = nested::Nested::new(self, None);
         let lazy = options.loading != nested::Loading::Now;
 
@@ -283,7 +284,8 @@ impl Livewire {
                 sent.insert("url".into(), Value::Object(tracked));
             }
             if !C::LISTENERS.is_empty() {
-                let mut events: Vec<&str> = C::LISTENERS.iter().map(|(event, _)| *event).collect();
+                let mut events: Vec<String> =
+                    component::resolved_listeners(&component).into_iter().map(|(event, _)| event).collect();
                 events.dedup();
                 sent.insert("listeners".into(), json!(events));
             }
@@ -393,6 +395,7 @@ impl Livewire {
         let mut component = hydrate(snapshot.state())?;
         let id = snapshot.id().to_owned();
         let effects = Effects::new(&id, errors_in(&snapshot.memo));
+        effects.lock().render_on_redirect = self.config.render_on_redirect;
         let nested = nested::Nested::new(self, Some(&snapshot.memo));
         // A lazy component that has not loaded yet has not been mounted either.
         let mut waiting_to_load = snapshot.memo.get("lazyLoaded") == Some(&Value::Bool(false));
@@ -544,7 +547,7 @@ impl Livewire {
 /// Sets the component's URL-tracked properties from the query string it is mounted with.
 fn read_url_properties<C: Component>(component: &mut C, query: &Map<String, Value>) -> Result<()> {
     for url in C::URL {
-        let Some(parameter) = query.get(url.name()) else { continue };
+        let Some(parameter) = url::parameter(query, url.name()) else { continue };
         let state = AnyComponent::state(component)?;
         let current = state.get(url.property).cloned().unwrap_or(Value::Null);
 
@@ -569,14 +572,20 @@ async fn dispatch_to_listener(component: &mut dyn AnyComponent, params: &[Value]
     let [Value::String(event), arguments] = params else {
         return Err(abort_with(404, "`__dispatch` takes an event name and its parameters."));
     };
+    let listeners = component.listeners();
+    let Some((_, method)) = listeners.iter().find(|(name, _)| name == event) else {
+        return Err(abort_with(404, format!("The component does not listen for `{event}`.")));
+    };
     let arguments: Vec<Value> = match arguments {
         Value::Array(list) => list.clone(),
-        Value::Object(named) => named.values().cloned().collect(),
+        // Named parameters go to the arguments of the same name; where the method's argument
+        // names are not known, in the order sent.
+        Value::Object(named) => match component.parameters(method) {
+            Some(names) => names.iter().map(|name| named.get(*name).cloned().unwrap_or(Value::Null)).collect(),
+            None => named.values().cloned().collect(),
+        },
         Value::Null => Vec::new(),
         _ => return Err(abort_with(404, "Event parameters are a list or named values.")),
-    };
-    let Some((_, method)) = component.listeners().iter().find(|(name, _)| name == event) else {
-        return Err(abort_with(404, format!("The component does not listen for `{event}`.")));
     };
 
     if *method == "$refresh" { Ok(Value::Null) } else { component.call(method, &arguments, effects).await }
@@ -642,7 +651,7 @@ fn is_renderless(component: &dyn AnyComponent, method: &str, params: &[Value]) -
     let method = match (method, params.first()) {
         // An event is as renderless as the method that listens for it.
         ("__dispatch", Some(Value::String(event))) => {
-            component.listeners().iter().find(|(name, _)| name == event).map_or(method, |(_, listener)| listener)
+            component.listeners().iter().find(|(name, _)| name == event).map_or(method, |(_, listener)| *listener)
         }
         _ => method,
     };

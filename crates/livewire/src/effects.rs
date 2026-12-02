@@ -33,6 +33,8 @@ pub(crate) struct Inner {
     pub(crate) skip_render: bool,
     /// HTML to send in place of a render that was skipped.
     pub(crate) replacement: Option<String>,
+    /// Whether a redirect still renders the component, from the configuration.
+    pub(crate) render_on_redirect: bool,
     /// The names of the rules each property broke in this request's validation.
     pub(crate) failed_rules: BTreeMap<String, Vec<String>>,
 }
@@ -84,7 +86,9 @@ impl Effects {
         let mut inner = self.lock();
         inner.extra.insert("redirect".to_owned(), Value::String(url.into()));
         inner.extra.remove("redirectUsingNavigate");
-        inner.skip_render = true;
+        if !inner.render_on_redirect {
+            inner.skip_render = true;
+        }
     }
 
     /// As [`redirect`](Self::redirect), but the browser swaps the page in place when the site

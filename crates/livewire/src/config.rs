@@ -26,6 +26,9 @@ pub struct LivewireConfig {
     /// requests are refused, and for how many seconds failures are remembered.
     pub max_checksum_failures: u32,
     pub checksum_failure_decay_seconds: u64,
+    /// Whether a component still renders in a request that redirects. Upstream:
+    /// `render_on_redirect`.
+    pub render_on_redirect: bool,
 }
 
 impl Default for LivewireConfig {
@@ -37,6 +40,7 @@ impl Default for LivewireConfig {
             max_nesting_depth: Some(10),
             max_checksum_failures: 10,
             checksum_failure_decay_seconds: 600,
+            render_on_redirect: false,
         }
     }
 }
