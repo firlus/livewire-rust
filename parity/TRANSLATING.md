@@ -150,7 +150,7 @@ More, added later:
 | `#[Reactive]` on a property | `#[livewire::component(reactive = ["prop"])]`; needs a request that carries parent and child, see `crates/livewire/tests/nesting.rs` |
 | `Livewire::test(X::class, ['lazy' => true])` | `livewire::testing::test_lazy(X::default()).await?`, then `.call("__lazyLoad", []).await?` |
 | `placeholder()` | `fn placeholder(&self) -> Html` in the block |
-| a method returning `redirect('/x')` | a method returning `laravel::http::Redirect` (`Redirect::to("/x")`) |
+| a method returning `redirect('/x')` | a method returning `laravel::http::Redirect` (`Redirect::to("/x")`); a location without a scheme is rooted at the application URL (`app.url`), as Laravel's `redirect()` is |
 | config `livewire.render_on_redirect` | `LivewireConfig::render_on_redirect` |
 | a class-level `#[On('event')]` (re-render on the event) | `#[livewire::component(refresh_on = ["event"])]` |
 | `#[On('post-updated.{post.id}')]` | the same string in `#[on("...")]`; `{path}` is read from the component's properties |
@@ -162,6 +162,22 @@ More, added later:
 | rules `alpha_dash`, `required_without`, `in_array`, `gte` | the same names in the string syntax |
 | `MissingRulesException` | `error.is::<livewire::MissingRules>()` |
 | `assertHasErrors(['items.*.name'])` | wildcards work in `assert_has_errors` and `assert_has_no_error` |
+| `WithFileUploads` and a file property | a field `Option<livewire::TemporaryUpload>` (one file) or `Vec<TemporaryUpload>` (`multiple`); no trait needed. Methods: `client_name()`, `filename()`, `path()`, `extension()`, `is_previewable()`, `temporary_url()?`, `exists().await?`, `size().await?`, `bytes().await?`, `store(dir).await?`, `store_as(dir, name).await?`, `delete().await?` |
+| `->set('photo', UploadedFile::fake()->image('a.png'))` | `.upload("photo", "a.png", bytes).await?`; several: `.upload_multiple("photos", vec![(name, bytes), ..]).await?` |
+| `Storage::fake('avatars')` | `let disk = laravel::storage::fake("local")?;` then `disk.assert_exists(path).await` / `assert_missing`; uploads wait in `livewire-tmp/` on the default disk. See `crates/livewire/tests/uploads.rs`, also for the browser's three HTTP steps (`_startUpload`, the signed upload endpoint, `_finishUpload`) |
+| `_removeUpload`, `_uploadErrored` | `.call("_removeUpload", [json!("photos"), json!(filename)])`, `.call("_uploadErrored", [json!("photo"), json!(errors_json_or_null), json!(false)])` |
+| `WithPagination` | a field `paginators: livewire::Paginators` and `#[livewire::component(pagination)]`; the browser's `nextPage`, `previousPage`, `gotoPage`, `setPage`, `resetPage` exist; read with `self.paginators.page()` / `get_page("name")`; the page is in the URL as `?page=` (property `paginators.page`) |
+| `#[Lazy]`, `#[Defer]` on the class | `#[livewire::component(lazy)]`, `#[livewire::component(defer)]` |
+| `Livewire::test(X::class, ['lazy' => false])`, `['defer' => false]` | `livewire::testing::mounting().lazy(false).test(X::default()).await?`, `.defer(false)` |
+| `Livewire::withoutLazyLoading()->test(..)` | `mounting().without_lazy_loading().test(..)` |
+| `Livewire::withCookies([..])`, `withHeaders([..])`, `withQueryParams` | `mounting().cookie("name", "value").header("name", "value").query("a=b").test(..)`; between steps `.with_cookie(name, value)`. Component code reads them with `livewire::request()` → `Option<RequestInfo>` with `.cookie(name)`, `.header(name)` |
+| `#[Modelable]` and `<livewire:child wire:model="foo" />` | `#[livewire::component(modelable = ["value"])]` on the child; the parent renders `context.child_model("key", Child { .. }, "foo").await?`; error `livewire::ModelableRootHasWireModel` |
+| `CannotMutateReactivePropException` | `error.is::<livewire::CannotMutateReactiveProp>()` |
+| `Route::livewire('/dashboard', Dashboard::class)`, `Route::get('/x', X::class)` | `LivewireServiceProvider::new().page::<Dashboard>("/dashboard")` (the component must be `Default`) |
+| `$this->redirect(Dashboard::class)`, `redirectRoute`-to-component | `effects.redirect_to::<Dashboard>()?`, `effects.redirect_to_navigate::<Dashboard>()?`; a route with `{parameters}` fails with `livewire::MissingRouteParameters` |
+| `$this->redirectIntended('/default')` | `effects.redirect_intended("/default")`; it pulls `url.intended` from the session, so seed it in a page handler over HTTP |
+| `EndpointResolver::prefix()`, `updatePath()`, … | `livewire.paths()` on the resolved `livewire::Livewire` (`resolve::<livewire::Livewire>().await?`): `prefix`, `update`, `upload`, `preview`, `script`, `script_min`, `script_map`. The prefix is `/livewire` by default; `LivewireConfig { hash_endpoint_prefix: true, .. }` derives `/livewire-<8 hex>` from the key, `endpoint_prefix: Some(..)` sets it |
+| `Livewire::setUpdateRoute(..)` | `LivewireConfig { update_uri: Some("/custom/livewire/update".into()), .. }` set with `.with_config(\|config, _\| config.section_mut::<LivewireConfig>().update_uri = Some(..))`; the default path then answers 404. The route is always in the `web` group |
 
 Requests to the HTTP endpoint need the client's header: `app.post(livewire::UPDATE_URI).header("X-Livewire", "true").json(..)`. The signed snapshot of a component under test is `component.encoded()`.
 
