@@ -475,3 +475,53 @@ async fn mount_can_redirect_instead_of_rendering(app: Application) -> laravel::R
 
     Ok(())
 }
+
+/// A component with a list and a locked value inside it.
+#[derive(Serialize, Deserialize)]
+struct Cart {
+    items: Vec<Value>,
+}
+
+impl Default for Cart {
+    fn default() -> Self {
+        Self { items: vec![json!({ "id": 1, "quantity": 1 })] }
+    }
+}
+
+#[livewire::component(name = "cart", locked = ["items.0.id"])]
+impl Cart {
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+#[laravel::test(app = create)]
+async fn list_indexes_cannot_be_abused(_app: Application) -> laravel::Result<()> {
+    // A list grows by one element; a far-off index would make the server allocate the gap.
+    let cart = livewire::testing::test(Cart::default()).await?.set("items.1", json!({ "id": 2 })).await?.assert_count("items", 2);
+    assert!(livewire::testing::test(Cart::default()).await?.set("items.2000000", 1).await.is_err());
+    assert!(livewire::testing::test(Cart::default()).await?.set("items.18446744073709551615", 1).await.is_err());
+
+    // A locked element can't be reached under another spelling of its index.
+    assert!(livewire::testing::test(Cart::default()).await?.set("items.0.id", 9).await.is_err());
+    for spelling in ["items.00.id", "items.+0.id", "items.0x0.id"] {
+        assert!(livewire::testing::test(Cart::default()).await?.set(spelling, 9).await.is_err(), "{spelling}");
+    }
+    cart.set("items.0.quantity", 5).await?.assert_set("items.0.quantity", 5).assert_set("items.0.id", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_disabled_depth_limit_still_has_a_ceiling() -> laravel::Result<()> {
+    let app = configure().with_config(|config, _| config.section_mut::<livewire::LivewireConfig>().max_nesting_depth = None).create();
+
+    app.scope(async || {
+        let path = format!("items.0{}", ".x".repeat(100_000));
+        let outcome = livewire::testing::test(Cart::default()).await?.set(&path, "v").await;
+        assert!(outcome.is_err_and(|error| error.is::<livewire::PathTooDeep>()));
+
+        Ok(())
+    })
+    .await
+}

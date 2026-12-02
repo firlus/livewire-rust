@@ -6,7 +6,7 @@ use laravel::Result;
 use laravel::testing::prelude::*;
 use laravel::view::Html;
 use livewire::testing::test as livewire;
-use livewire::{Effects, Errors};
+use livewire::Rules;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -91,11 +91,8 @@ struct ComponentWithValidatedEnum {
 impl ComponentWithValidatedEnum {
     /// PHP validates with `['required', Rule::enum(ValidatedEnum::class)]`. The type already
     /// allows nothing but the enum's cases, which leaves `required`.
-    pub fn save(&mut self, effects: &mut Effects) -> Result<()> {
-        effects.clear_errors([]);
-        if self.r#enum.is_none() {
-            return Err(effects.invalid(Errors::from([("enum".to_owned(), vec!["The enum field is required.".to_owned()])])));
-        }
+    pub fn save(&mut self) -> Result<()> {
+        livewire::validate_with(self, Rules::new().field("enum", "required"))?;
 
         Ok(())
     }
@@ -167,6 +164,25 @@ async fn an_array_of_enums(_app: Application) -> Result<()> {
         .set("list", [ValidatedEnum::Bar; 0])
         .await?
         .assert_set("list", [ValidatedEnum::Bar; 0]);
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/Synthesizers/Tests/EnumUnitTest.php :: test_nullable_public_property_can_be_cast
+#[laravel::test(app = create)]
+async fn nullable_public_property_can_be_cast(_app: Application) -> Result<()> {
+    let testable = livewire(ComponentWithNullablePublicEnumCaster::default())
+        .await?
+        .assert_set("status", Value::Null)
+        .set("status", "Be excellent to each other")
+        .await?
+        .assert_set("status", TestingEnum::Test);
+    assert_eq!(testable.instance().status, Some(TestingEnum::Test));
+
+    let testable = testable.set("status", "").await?.assert_set("status", Value::Null);
+    assert_eq!(testable.instance().status, None);
+
+    assert!(testable.set("status", "Be excellent excellent to each other").await.is_err());
 
     Ok(())
 }

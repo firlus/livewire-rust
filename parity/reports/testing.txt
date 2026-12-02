@@ -18,60 +18,60 @@ ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_dont_see_multiple|`
 ADAPTED|src/Features/SupportTesting/UnitTest.php|test_type_errors_thrown_from_component_actions_are_rethrown|No PHP `TypeError`; the action returns a `laravel::Error` with the same message and `call` returns it as `Err`
 ADAPTED|src/Features/SupportTesting/UnitTest.php|test_type_errors_thrown_while_binding_component_action_parameters_are_rethrown|No PHP `TypeError`; a string passed for a `Vec<Value>` argument makes `call` return `Err` naming `saveItems` and "expected a sequence"
 ADAPTED|src/Features/SupportTesting/UnitTest.php|test_testing_does_not_create_dynamic_properties_on_test_response|PHP's dynamic-property deprecation has no counterpart; only the steps (see foo, set bar, see bar) are asserted
-PENDING|src/Features/SupportTesting/UnitTest.php|test_render_assertions_follow_the_latest_request|Harness lacks `assert_render_skipped`, `assert_render_not_skipped` and `dispatch(event, params)`; src lacks a renderless-method marker (`#[Renderless]`) and `skipRender($html)` with replacement HTML
-PENDING|src/Features/SupportTesting/UnitTest.php|test_render_skipped_assertion_fails_when_rendering_was_not_skipped|Harness lacks `assert_render_skipped`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_render_not_skipped_assertion_fails_when_rendering_was_skipped|Harness lacks `assert_render_not_skipped` and `dispatch(event, params)`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_render_skipped_assertion_does_not_pass_for_a_failed_request|Harness lacks `assert_render_skipped` on a failed step (a 403 from an action must make it fail)
-PENDING|src/Features/SupportTesting/UnitTest.php|test_render_not_skipped_assertion_does_not_pass_for_a_failed_request|Harness lacks `assert_render_not_skipped` on a failed step (a 403 from an action must make it fail)
-PENDING|src/Features/SupportTesting/UnitTest.php|test_can_assert_see_livewire_on_standard_blade_view|No `assert_see_livewire` for `laravel::testing::TestResponse`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_can_assert_see_livewire_on_standard_blade_view_using_class_name|No `assert_see_livewire` by component type for `TestResponse`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_see_livewire_fails_when_the_component_is_not_present|No `assert_see_livewire` for `TestResponse`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_see_livewire_fails_when_the_component_is_not_present_using_class_name|No `assert_see_livewire` by component type for `TestResponse`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_can_assert_dont_see_livewire_on_standard_blade_view|No `assert_dont_see_livewire` for `TestResponse`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_dont_see_livewire_fails_when_the_component_is_present|No `assert_dont_see_livewire` for `TestResponse`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_dont_see_livewire_fails_when_the_component_is_present_using_class_name|No `assert_dont_see_livewire` by component type for `TestResponse`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_can_assert_dont_see_livewire_on_standard_blade_view_using_class_name|No `assert_dont_see_livewire` by component type for `TestResponse`
+PORTED|src/Features/SupportTesting/UnitTest.php|test_render_assertions_follow_the_latest_request|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_render_skipped_assertion_fails_when_rendering_was_not_skipped|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_render_not_skipped_assertion_fails_when_rendering_was_skipped|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_render_skipped_assertion_does_not_pass_for_a_failed_request|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_render_not_skipped_assertion_does_not_pass_for_a_failed_request|
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_can_assert_see_livewire_on_standard_blade_view|No Blade view wrapped in a fake TestResponse; a route that mounts the component `foo` is requested and the assertion runs on its response
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_can_assert_see_livewire_on_standard_blade_view_using_class_name|As the name form, with the class name as a type: `assert_see_livewire_of::<Foo>()` on a route's response
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_see_livewire_fails_when_the_component_is_not_present|`null-view` is a route answering an empty page; the assertion on its response is caught panicking
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_see_livewire_fails_when_the_component_is_not_present_using_class_name|`null-view` is a route answering an empty page; `assert_see_livewire_of::<Foo>()` on its response is caught panicking
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_can_assert_dont_see_livewire_on_standard_blade_view|`null-view` is a route answering an empty page; the assertion runs on its response
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_dont_see_livewire_fails_when_the_component_is_present|A route that mounts `foo` is requested; `assert_dont_see_livewire` on its response is caught panicking
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_dont_see_livewire_fails_when_the_component_is_present_using_class_name|A route that mounts `foo` is requested; `assert_dont_see_livewire_of::<Foo>()` on its response is caught panicking
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_can_assert_dont_see_livewire_on_standard_blade_view_using_class_name|`null-view` is a route answering an empty page; `assert_dont_see_livewire_of::<Foo>()` runs on its response
 SKIPPED|src/Features/SupportTesting/UnitTest.php|test_can_test_component_using_magic_render|Blade view found by file convention for a class without `render()`; here `render` is a required method returning `Html`
 SKIPPED|src/Features/SupportTesting/UnitTest.php|test_can_assert_see_livewire_on_test_view|Laravel's `TestView` (a Blade view rendered outside a request) has no counterpart in Laravel Rust
 SKIPPED|src/Features/SupportTesting/UnitTest.php|test_can_assert_see_livewire_on_test_view_refering_by_subfolder_without_dot_index|Laravel's `TestView` plus PHP class discovery of `bar.index` as `bar`
 SKIPPED|src/Features/SupportTesting/UnitTest.php|test_can_assert_dont_see_livewire_on_test_view|Laravel's `TestView` has no counterpart in Laravel Rust
 SKIPPED|src/Features/SupportTesting/UnitTest.php|test_cant_test_non_livewire_components|PHP run-time class check; `test<C: Component>` rejects a non-component at compile time
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_set|Harness lacks a predicate form of `assert_set` (`assertSet('name', fn ($v) => ...)`)
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_snapshot_set_strict|Harness lacks `assert_snapshot_set`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_snapshot_not_set_strict|Harness lacks `assert_snapshot_not_set`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_count|Harness lacks `assert_count`
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_see_doesnt_include_wire_id_and_wire_data_attribute|`assert_see`/`assert_dont_see` search the `wire:snapshot` attribute of the first render, so `assert_dont_see` of a property value that is not rendered fails (verified)
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_dispatched|Harness lacks `assert_dispatched` with parameters and with a predicate
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_dispatched_to|Harness lacks `assert_dispatched_to` (src already has `Effects::dispatch_to`)
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_not_dispatched|Harness lacks `assert_not_dispatched`, with parameters and with a predicate
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_has_errors|src has no rule-based `validate` that records failed rule names; harness lacks `assert_has_errors` by rule name, by message and by predicate
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_has_errors_with_validation_class|src has no rule-based `validate` with custom rule types; harness lacks `assert_has_errors` by rule or message and `assert_has_no_errors` with keys or rules
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_has_error_with_submit_validation|src has no rule-based `validate` that records failed rule names; harness lacks `assert_has_errors` by rule name
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_has_error_with_real_time_validation|src has no `validate_only` usable from `updated` that records failed rule names; harness lacks `assert_has_no_errors` with keys or rules
-PENDING|src/Features/SupportTesting/UnitTest.php|test_it_ignores_rules_with_params|src has no rule-based `validate`; harness lacks rule-name matching that ignores `:params` (`min:2` matches `min`)
-PENDING|src/Features/SupportTesting/UnitTest.php|test_assert_response_of_calling_method|Harness lacks a predicate form of `assert_returned` (`assertReturned(fn ($data) => ...)`)
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_set|Comparisons are always strict: the loose `assertSet('name', null)` after setting 0 (passes in PHP because 0 == null) is left out; the rest, the predicate form and the failing strict null are asserted
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_snapshot_set_strict|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_snapshot_not_set_strict|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_count|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_see_doesnt_include_wire_id_and_wire_data_attribute|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_dispatched|
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_dispatched_to|The harness has `assert_dispatched_to(component, event)` only; the forms with parameters and with a closure are asserted by reading `effects()["dispatches"]` for an event with that name, target and params. `ComponentWhichReceivesEvent::class` is that component's NAME
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_not_dispatched|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_has_errors|
+ADAPTED|src/Features/SupportTesting/UnitTest.php|test_assert_has_errors_with_validation_class|The custom rule is `Rule::custom("CustomValidationRule", ..)` and is asserted by that name instead of a PHP class name; `assertHasNoErrors(['foo' => 'My custom message'])` reads `errors()` because the harness has no no-error-by-message assertion
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_has_error_with_submit_validation|
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_has_error_with_real_time_validation|
+PENDING|src/Features/SupportTesting/UnitTest.php|test_it_ignores_rules_with_params|Validation skips every non-`required` rule when the value is null, so nothing fails. Repro: `foo: Value` (null), `livewire::validate_with(self, Rules::new().field("foo", "string|min:2"))` returns Ok with no errors; Laravel fails both `string` and `min` on a present null unless the field is `nullable` (only a blank string skips non-implicit rules). Verified: `.call("submit", []).assert_has_error("foo", "min")` panics with "Rules: None; messages: None". The harness side (`min:2` matching `min`) is ready
+PORTED|src/Features/SupportTesting/UnitTest.php|test_assert_response_of_calling_method|
 SKIPPED|src/Features/SupportTesting/UnitTest.php|test_exception_handling_and_middleware_are_restored_after_component_exceptions|Asserts that the container's `ExceptionHandler` and `shouldSkipMiddleware` are restored; the harness never swaps a handler or goes through middleware
 PENDING|src/Features/SupportTesting/UnitTest.php|test_can_set_cookies_for_use_with_testing|Harness has no `with_cookies`/`with_cookie`; mount runs outside any request, so `mount` cannot read a cookie
 PENDING|src/Features/SupportTesting/UnitTest.php|test_can_set_headers_for_use_with_testing|Harness has no `with_headers`; mount runs outside any request, so `mount` cannot read a header
 PENDING|src/Features/SupportTesting/UnitTest.php|test_can_set_cookies_and_use_it_for_testing_subsequent_request|Harness has no `with_cookies`/`with_cookie` that carry over to later steps
 SKIPPED|src/Features/SupportTesting/UnitTest.php|test_compiler_cache_directory_is_synced_during_parallel_test_set_up|Blade/Livewire compiler cache directory and Laravel `ParallelTesting`; there is no view compiler cache here
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php|test_can_assert_no_redirect|Harness lacks `assert_no_redirect`
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php|test_can_assert_no_redirect_will_fail_if_redirected|Harness lacks `assert_no_redirect`
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php|test_can_assert_no_redirect_on_plain_component|Harness lacks `assert_no_redirect`
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php|test_can_assert_no_redirect|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php|test_can_assert_no_redirect_will_fail_if_redirected|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertNoRedirectUnitTest.php|test_can_assert_no_redirect_on_plain_component|
 PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php|test_can_assert_computed_property_value|src has no computed properties; `Testable::get` reads only the snapshot
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php|test_swallows_property_not_found_exceptions|`assert_set("nonExistentProperty", Value::Null)` fails: `get` returns `None`, which is compared with `Some(Null)` (verified)
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php|test_swallows_property_not_found_exceptions|
 SKIPPED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php|test_throws_non_property_not_found_exceptions|Upstream skips it itself (`markTestSkipped`) before any assertion
 SKIPPED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectToRouteUnitTest.php|test_can_assert_a_redirect_to_a_route|Laravel route names (`->name('foo')`, `route('foo')`); Laravel Rust routes have no string names, URLs come from `route!(handler)`
 SKIPPED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectToRouteUnitTest.php|test_can_detect_failed_redirect|Laravel route names; `assertRedirectToRoute('foo')` has no counterpart
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php|test_can_assert_a_redirect_without_a_uri|Harness lacks `assert_redirect`
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php|test_can_assert_a_redirect_with_a_uri|Harness lacks `assert_redirect_to`
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php|test_can_detect_failed_redirect|Harness lacks `assert_redirect`
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_status_code_when_an_exception_is_encountered|Harness lacks `assert_status` on a failed mount (`render` fails with 404, so `test()` returns `Err`)
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_404_status_code_when_an_exception_is_encountered|Harness lacks `assert_not_found` on a failed mount
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_401_status_code_when_an_exception_is_encountered|Harness lacks `assert_unauthorized` on a failed mount
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_403_status_code_when_an_exception_is_encountered|Harness lacks `assert_forbidden` on a failed mount
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_403_status_code_when_an_exception_is_encountered_on_an_action|Harness lacks `assert_forbidden` on a failed `call`
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_status_and_continue_making_livewire_assertions|Harness lacks `assert_status(200)` that returns the `Testable` for further assertions
-PENDING|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_not_found_when_an_action_cannot_find_a_model|Harness lacks `assert_not_found` on a failed `call`; the action would return Laravel Rust's `ModelNotFound` error, which carries 404
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php|test_can_assert_a_redirect_without_a_uri|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php|test_can_assert_a_redirect_with_a_uri|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertRedirectUnitTest.php|test_can_detect_failed_redirect|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_status_code_when_an_exception_is_encountered|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_404_status_code_when_an_exception_is_encountered|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_401_status_code_when_an_exception_is_encountered|
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_403_status_code_when_an_exception_is_encountered|
+ADAPTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_a_403_status_code_when_an_exception_is_encountered_on_an_action|No `AuthorizationException` type; the action returns the 403 error a denied `authorize` gives (`abort_with(403, "This action is unauthorized.")`)
+PORTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_status_and_continue_making_livewire_assertions|
+ADAPTED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_can_assert_not_found_when_an_action_cannot_find_a_model|The crate's tests are built without the framework's database feature, so there is no `ModelNotFound`; the action returns a plain 404 error with the same wording and `assert_not_found` is asserted on the failed call
 SKIPPED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertStatusCodesUnitTest.php|test_missing_model_exceptions_are_rethrown_when_exception_handling_is_disabled|PHPUnit's `withoutExceptionHandling()` toggle has no counterpart; a failed step always returns its error
 SKIPPED|src/Features/SupportTesting/Tests/TestableLivewireCanAssertViewIsUnitTest.php|test_can_assert_view_is|Blade view name; `render` returns `Html`, which carries no view name

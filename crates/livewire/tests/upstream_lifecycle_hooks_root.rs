@@ -1,9 +1,4 @@
 //! Translated from upstream `src/Tests/LifecycleHooksUnitTest.php`.
-//!
-//! Not translated:
-//! - `test_set_magic_method` is pending: it ends by calling a method that throws and expects the
-//!   component's `exception($e, $stopPropagation)` hook to swallow the error, and components
-//!   here have no such hook.
 
 mod common;
 
@@ -15,6 +10,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::common::create;
+
+/// PHP: `CustomException`.
+#[derive(Debug)]
+struct CustomException;
+
+impl std::fmt::Display for CustomException {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CustomException")
+    }
+}
+
+impl std::error::Error for CustomException {}
 
 /// PHP: `ForMagicMethods`. Its hooks for `bar` and `bar.baz` are left out: no test of this
 /// file updates `bar`, and `upstream_lifecycle_hooks.rs` covers them.
@@ -111,6 +118,20 @@ impl ForMagicMethods {
         self.mark("updatedFoo");
     }
 
+    /// PHP: `exception($e, $stopPropagation)`; returning `true` is `$stopPropagation()`.
+    fn exception(&mut self, error: &laravel::Error) -> bool {
+        if error.is::<CustomException>() {
+            self.mark("caughtException");
+            return true;
+        }
+
+        false
+    }
+
+    pub fn test_exception_interceptor(&mut self) -> Result<()> {
+        Err(laravel::Error::new(500, CustomException))
+    }
+
     fn render(&self) -> Html {
         Html::raw("<div></div>")
     }
@@ -142,6 +163,45 @@ async fn refresh_magic_method(_app: Application) -> Result<()> {
             "caughtException": false,
         }))
     );
+
+    Ok(())
+}
+
+// upstream: src/Tests/LifecycleHooksUnitTest.php :: test_set_magic_method
+#[laravel::test(app = create)]
+async fn set_magic_method(_app: Application) -> Result<()> {
+    let component = livewire(ForMagicMethods::expecting(json!({
+        "updating": [{ "foo": "bar" }],
+        "updated": [{ "foo": "bar" }],
+        "updatingFoo": ["bar"],
+        "updatedFoo": ["bar"],
+    })))
+    .await?;
+
+    let component = component.call("$set", [json!("foo"), json!("bar")]).await?;
+
+    assert_eq!(
+        component.get("lifecycles"),
+        Some(json!({
+            "mount": true,
+            "hydrate": 1,
+            "hydrateFoo": 1,
+            "dehydrate": 2,
+            "dehydrateFoo": 2,
+            "updating": true,
+            "updated": true,
+            "updatingFoo": true,
+            "updatedFoo": true,
+            "updatingBar": false,
+            "updatingBarBaz": false,
+            "updatedBar": false,
+            "updatedBarBaz": false,
+            "caughtException": false,
+        }))
+    );
+
+    let component = component.call("testExceptionInterceptor", []).await?;
+    assert_eq!(component.get("lifecycles.caughtException"), Some(json!(true)));
 
     Ok(())
 }

@@ -39,6 +39,7 @@ pub struct Rule {
 enum Kind {
     Required,
     RequiredIf(String, Value),
+    RequiredWithout(String),
     Nullable,
     String,
     Array,
@@ -50,6 +51,9 @@ enum Kind {
     Max(f64),
     Same(String),
     In(Vec<String>),
+    InArray(String),
+    AlphaDash,
+    Gte(String),
     Custom(Check, String),
 }
 
@@ -65,6 +69,26 @@ impl Rule {
     /// Required when another field has a value.
     pub fn required_if(field: impl Into<String>, value: impl Into<Value>) -> Self {
         Self::new("required_if", Kind::RequiredIf(field.into(), value.into()))
+    }
+
+    /// Required when another field is empty.
+    pub fn required_without(field: impl Into<String>) -> Self {
+        Self::new("required_without", Kind::RequiredWithout(field.into()))
+    }
+
+    /// One of the values at another path, which may use `*`: `in_array:options.*.id`.
+    pub fn in_array(path: impl Into<String>) -> Self {
+        Self::new("in_array", Kind::InArray(path.into()))
+    }
+
+    /// Only letters, digits, dashes and underscores.
+    pub fn alpha_dash() -> Self {
+        Self::new("alpha_dash", Kind::AlphaDash)
+    }
+
+    /// At least another field's value, or the given number.
+    pub fn gte(field_or_number: impl Into<String>) -> Self {
+        Self::new("gte", Kind::Gte(field_or_number.into()))
     }
 
     pub fn nullable() -> Self {
@@ -153,6 +177,10 @@ impl Rule {
                 let value = parameters.get(1).map_or(Value::Null, |value| Value::String((*value).to_owned()));
                 Self::required_if(first()?, value)
             }
+            "required_without" => Self::required_without(first()?),
+            "in_array" => Self::in_array(first()?),
+            "alpha_dash" => Self::alpha_dash(),
+            "gte" => Self::gte(first()?),
             "nullable" | "sometimes" | "bail" => Self::nullable(),
             "string" => Self::string(),
             "array" => Self::array(),
@@ -202,9 +230,30 @@ impl IntoRules for Rule {
 #[derive(Clone, Default)]
 pub struct Rules {
     fields: Vec<(String, Vec<Rule>)>,
+    conditional: Vec<(String, Vec<Rule>, Condition)>,
     messages: BTreeMap<String, String>,
     attributes: BTreeMap<String, String>,
+    values: BTreeMap<(String, String), String>,
+    prepare: Vec<Prepare>,
+    after: Vec<After>,
     invalid: Option<String>,
+}
+
+type Condition = Arc<dyn Fn(&Value) -> bool + Send + Sync>;
+type Prepare = Arc<dyn Fn(&mut Map<String, Value>) + Send + Sync>;
+type After = Arc<dyn Fn(&Value, &mut Failures) + Send + Sync>;
+
+/// Errors an [`after`](Rules::after) callback adds once the rules have run.
+#[derive(Debug, Default)]
+pub struct Failures {
+    added: Vec<(String, String)>,
+}
+
+impl Failures {
+    /// Adds a message for a property path.
+    pub fn add(&mut self, path: impl Into<String>, message: impl Into<String>) {
+        self.added.push((path.into(), message.into()));
+    }
 }
 
 impl Rules {
@@ -238,10 +287,64 @@ impl Rules {
         self
     }
 
+    /// Adds rules that only apply when `condition` holds for the data being validated.
+    /// PHP: `$validator->sometimes('field', 'required', fn ($input) => ...)`.
+    #[must_use]
+    pub fn field_when(
+        mut self,
+        path: impl Into<String>,
+        rules: impl IntoRules,
+        condition: impl Fn(&Value) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        match rules.into_rules() {
+            Ok(rules) => self.conditional.push((path.into(), rules, Arc::new(condition))),
+            Err(error) => self.invalid = Some(error.to_string()),
+        }
+        self
+    }
+
+    /// How messages show a value of a field, such as in "required when kind is :value".
+    /// PHP: `$validationCustomValues`.
+    #[must_use]
+    pub fn value(mut self, field: impl Into<String>, value: impl Into<String>, shown: impl Into<String>) -> Self {
+        self.values.insert((field.into(), value.into()), shown.into());
+        self
+    }
+
+    /// Changes the data before it is validated; it may add entries that are not properties.
+    /// PHP: `prepareForValidation()`.
+    #[must_use]
+    pub fn prepare(mut self, prepare: impl Fn(&mut Map<String, Value>) + Send + Sync + 'static) -> Self {
+        self.prepare.push(Arc::new(prepare));
+        self
+    }
+
+    /// Runs after the rules, with the validated data, and may add errors of its own.
+    /// PHP: `withValidator(fn ($validator) => $validator->after(...))`.
+    #[must_use]
+    pub fn after(mut self, after: impl Fn(&Value, &mut Failures) + Send + Sync + 'static) -> Self {
+        self.after.push(Arc::new(after));
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty()
+        self.fields.is_empty() && self.conditional.is_empty()
     }
 }
+
+/// A component was asked to validate itself but has no rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingRules {
+    pub component: String,
+}
+
+impl std::fmt::Display for MissingRules {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Missing [$rules/rules()] property/method on Livewire component: [{}].", self.component)
+    }
+}
+
+impl std::error::Error for MissingRules {}
 
 /// The outcome of checking a component's state against rules.
 struct Outcome {
@@ -262,7 +365,7 @@ struct Outcome {
 pub fn validate<C: Component>(component: &C) -> Result<Map<String, Value>> {
     let rules = component.rules();
     if rules.is_empty() {
-        return Err(abort_with(500, format!("Livewire component `{}` has no validation rules to validate with.", C::NAME)));
+        return Err(laravel::Error::new(500, MissingRules { component: C::NAME.to_owned() }));
     }
 
     validate_with(component, rules)
@@ -299,8 +402,10 @@ pub fn validate_only<C: Component>(component: &C, path: &str) -> Result<Map<Stri
 /// As [`validate`].
 pub fn validate_only_with<C: Component>(component: &C, path: &str, rules: Rules) -> Result<Map<String, Value>> {
     let outcome = check(&AnyComponent::state(component)?, &rules, Some(path))?;
-    let effects = effects();
-    effects.clear_errors(outcome.checked.iter().map(String::as_str));
+    // A property without rules has nothing to clear; clearing "no paths" would clear them all.
+    if !outcome.checked.is_empty() {
+        effects().clear_errors(outcome.checked.iter().map(String::as_str));
+    }
 
     finish(outcome)
 }
@@ -316,21 +421,37 @@ fn check(state: &Map<String, Value>, rules: &Rules, only: Option<&str>) -> Resul
         return Err(abort_with(500, problem.clone()));
     }
 
-    let state = Value::Object(state.clone());
+    let mut prepared = state.clone();
+    for prepare in &rules.prepare {
+        prepare(&mut prepared);
+    }
+    let state = Value::Object(prepared);
     let mut outcome = Outcome { data: Map::new(), messages: Errors::new(), failed: BTreeMap::new(), checked: Vec::new() };
 
-    for (pattern, field_rules) in &rules.fields {
+    let conditional = rules.conditional.iter().filter(|(_, _, applies)| applies(&state)).map(|(path, rules, _)| (path, rules));
+    for (pattern, field_rules) in rules.fields.iter().map(|(path, rules)| (path, rules)).chain(conditional) {
         if only.is_some_and(|only| !pattern_matches(pattern, only)) {
             continue;
+        }
+        // Every rule must be about something the component has.
+        let property = pattern.split('.').next().unwrap_or(pattern);
+        if state.get(property).is_none() {
+            return Err(abort_with(500, format!("No property found for validation: [{property}]")));
         }
         let numeric = field_rules.iter().any(|rule| matches!(rule.kind, Kind::Integer | Kind::Numeric));
         let nullable = field_rules.iter().any(|rule| matches!(rule.kind, Kind::Nullable));
 
-        for path in expand(&state, pattern) {
-            // Validating one path of a wildcard pattern leaves its siblings alone.
-            if only.is_some_and(|only| only != path && !only.contains('*') && pattern.contains('*')) {
-                continue;
+        let mut paths = expand(&state, pattern);
+        if let Some(only) = only {
+            // Only the entries the caller named, with `*` standing for any of them.
+            paths.retain(|path| pattern_matches(only, path));
+            // A named entry that is not there yet is validated as missing.
+            if paths.is_empty() && !only.contains('*') {
+                paths.push(only.to_owned());
             }
+        }
+
+        for path in paths {
             let value = value_at(&state, &path);
             outcome.checked.push(path.clone());
 
@@ -344,11 +465,11 @@ fn check(state: &Map<String, Value>, rules: &Rules, only: Option<&str>) -> Resul
                     .or_else(|| rules.messages.get(&format!("{path}.{}", rule.name)))
                     .or_else(|| rules.messages.get(&rule.name))
                     .cloned()
-                    .unwrap_or(default);
+                    .unwrap_or_else(|| shown_values(default, rule, rules));
 
                 outcome.messages.entry(path.clone()).or_default().push(message.replace(":attribute", &attribute));
                 outcome.failed.entry(path.clone()).or_default().push(rule.name.clone());
-                if matches!(rule.kind, Kind::Required | Kind::RequiredIf(..)) {
+                if matches!(rule.kind, Kind::Required | Kind::RequiredIf(..) | Kind::RequiredWithout(..)) {
                     break;
                 }
             }
@@ -358,7 +479,26 @@ fn check(state: &Map<String, Value>, rules: &Rules, only: Option<&str>) -> Resul
         }
     }
 
+    let mut failures = Failures::default();
+    for after in &rules.after {
+        after(&state, &mut failures);
+    }
+    for (path, message) in failures.added {
+        outcome.messages.entry(path).or_default().push(message);
+    }
+
     Ok(outcome)
+}
+
+/// A default message with a field's value replaced by the wording the rules give for it.
+fn shown_values(message: String, rule: &Rule, rules: &Rules) -> String {
+    let Kind::RequiredIf(other, expected) = &rule.kind else { return message };
+    let expected = display(expected);
+
+    match rules.values.get(&(other.clone(), expected.clone())) {
+        Some(shown) => message.replace(&format!(" is {expected}."), &format!(" is {shown}.")),
+        None => message,
+    }
 }
 
 /// The message for a broken rule, or `None` when the value passes.
@@ -384,6 +524,11 @@ fn failure(
     let present = value.unwrap_or(&null);
     match &rule.kind {
         Kind::Required => empty.then(|| "The :attribute field is required.".to_owned()),
+        Kind::RequiredWithout(other) => {
+            let other_empty = is_empty(value_at(state, &sibling(path, other)));
+            (other_empty && empty)
+                .then(|| format!("The :attribute field is required when {} is not present.", attribute_name(other)))
+        }
         Kind::RequiredIf(other, expected) => {
             let actual = value_at(state, &sibling(path, other));
             let applies = actual.is_some_and(|actual| loosely_equal(actual, expected));
@@ -431,6 +576,27 @@ fn failure(
                 Unit::Number => format!("The :attribute field must not be greater than {}.", plain(*max)),
                 Unit::Items => format!("The :attribute field must not have more than {} items.", plain(*max)),
                 Unit::Characters => format!("The :attribute field must not be greater than {} characters.", plain(*max)),
+            })
+        }
+        Kind::InArray(other) => {
+            let allowed = expand(state, other);
+            let found = allowed.iter().any(|path| value_at(state, path).is_some_and(|allowed| loosely_equal(allowed, present)));
+            (!found).then(|| format!("The :attribute field must exist in {}.", attribute_name(other)))
+        }
+        Kind::AlphaDash => {
+            let text = display(present);
+            let valid = !present.is_array() && !present.is_object() && text.chars().all(|character| character.is_alphanumeric() || character == '-' || character == '_');
+            (!valid).then(|| "The :attribute field must only contain letters, numbers, dashes, and underscores.".to_owned())
+        }
+        Kind::Gte(other) => {
+            let bound = match value_at(state, other) {
+                Some(other) => number_of(other),
+                None => other.parse::<f64>().ok(),
+            };
+            let enough = matches!((number_of(present), bound), (Some(value), Some(bound)) if value >= bound);
+            (!enough).then(|| match bound {
+                Some(bound) => format!("The :attribute field must be greater than or equal to {}.", plain(bound)),
+                None => format!("The :attribute field must be greater than or equal to {}.", attribute_name(other)),
             })
         }
         Kind::Same(other) => {
@@ -530,7 +696,7 @@ fn sibling(_path: &str, other: &str) -> String {
 
 /// Whether a rule pattern covers a path being validated on its own: the same path, or a
 /// pattern whose `*` segments match any segment.
-fn pattern_matches(pattern: &str, path: &str) -> bool {
+pub(crate) fn pattern_matches(pattern: &str, path: &str) -> bool {
     let (mut pattern_segments, mut path_segments) = (pattern.split('.'), path.split('.'));
     loop {
         match (pattern_segments.next(), path_segments.next()) {

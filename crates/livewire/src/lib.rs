@@ -53,7 +53,9 @@ pub use crate::props::{all, except, fill, only, pull, pull_all, reset, reset_all
 pub use crate::session::session;
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
 pub use crate::url::{Url, parse_query};
-pub use crate::validation::{IntoRules, Rule, Rules, validate, validate_only, validate_only_with, validate_with};
+pub use crate::validation::{
+    Failures, IntoRules, MissingRules, Rule, Rules, validate, validate_only, validate_only_with, validate_with,
+};
 /// Implements [`Component`] from an inherent `impl` block.
 ///
 /// The block's `render` method renders the component. Methods named after lifecycle hooks
@@ -78,6 +80,9 @@ pub use crate::validation::{IntoRules, Rule, Rules, validate, validate_only, val
 /// }
 /// ```
 pub use livewire_rust_macros::component;
+
+/// The deepest property path accepted whatever the configuration says.
+const HARD_MAX_NESTING_DEPTH: usize = 64;
 
 /// Where the client posts updates. Any path works: the client reads it from the script tag.
 pub const UPDATE_URI: &str = "/livewire/update";
@@ -285,7 +290,8 @@ impl Livewire {
         }
         {
             let mut inner = effects.lock();
-            snapshot.memo.insert("errors".into(), errors_for_memo(&inner.errors));
+            let about_own = about_properties(&inner.errors, &snapshot.state());
+            snapshot.memo.insert("errors".into(), errors_for_memo(&about_own));
             sent.extend(std::mem::take(&mut inner.extra));
             if !inner.dispatches.is_empty() {
                 sent.insert("dispatches".into(), Value::Array(std::mem::take(&mut inner.dispatches)));
@@ -503,9 +509,10 @@ impl Livewire {
             .await?;
 
         let mut inner = effects.lock();
-        let mut next = Snapshot::new(&id, &name, &component.state()?);
+        let state = component.state()?;
+        let mut next = Snapshot::new(&id, &name, &state);
         next.memo = snapshot.memo;
-        next.memo.insert("errors".into(), errors_for_memo(&inner.errors));
+        next.memo.insert("errors".into(), errors_for_memo(&about_properties(&inner.errors, &state)));
         next.memo.insert("children".into(), nested.for_memo(html.is_some() && !inner.skip_render));
         if next.memo.contains_key("lazyLoaded") {
             next.memo.insert("lazyLoaded".into(), Value::Bool(!waiting_to_load));
@@ -578,10 +585,11 @@ async fn dispatch_to_listener(component: &mut dyn AnyComponent, params: &[Value]
 impl Livewire {
     /// Changes one property as the browser asked, with the hooks around it.
     async fn apply_update(&self, component: &mut dyn AnyComponent, path: &str, value: &Value) -> Result<()> {
+        // With the limit switched off there is still a ceiling: a path deep enough overflows
+        // the stack when the value it builds is converted.
         let depth = path.split('.').count();
-        if let Some(max) = self.config.max_nesting_depth
-            && depth > max
-        {
+        let max = self.config.max_nesting_depth.unwrap_or(HARD_MAX_NESTING_DEPTH).min(HARD_MAX_NESTING_DEPTH);
+        if depth > max {
             return Err(laravel::Error::new(422, PathTooDeep { depth, max }));
         }
         if let Some(property) = locked_property(component.locked(), path) {
@@ -590,13 +598,15 @@ impl Livewire {
         component.updating(path, value).await?;
 
         let state = component.state()?;
+        let debug = self.debug;
         let attempt = |value: &Value| -> Result<Map<String, Value>> {
             let mut state = state.clone();
             // The client removes a list item or a key by setting it to this marker.
             if value == "__rm__" && path.contains('.') {
                 props::remove_path(&mut state, path);
             } else {
-                set_path(&mut state, path, value.clone())?;
+                // Which properties exist is nobody's business outside debug mode.
+                set_path(&mut state, path, value.clone()).map_err(|error| if debug { error } else { laravel::abort(419) })?;
             }
             Ok(state)
         };
@@ -649,6 +659,16 @@ pub fn is_validation_failure(error: &laravel::Error) -> bool {
 /// The error bag stored in a snapshot's memo. Like PHP, an empty bag is `[]`.
 fn errors_in(memo: &Map<String, Value>) -> Errors {
     memo.get("errors").and_then(|errors| serde_json::from_value(errors.clone()).ok()).unwrap_or_default()
+}
+
+/// The errors that travel on to the next request: those about the component's own properties.
+/// An error under any other key is shown once and then gone.
+fn about_properties(errors: &Errors, state: &Map<String, Value>) -> Errors {
+    errors
+        .iter()
+        .filter(|(path, _)| state.contains_key(path.split('.').next().unwrap_or(path)))
+        .map(|(path, messages)| (path.clone(), messages.clone()))
+        .collect()
 }
 
 fn errors_for_memo(errors: &Errors) -> Value {
@@ -774,7 +794,10 @@ fn components_of(payload: &Value) -> Option<Vec<ComponentUpdate>> {
 /// touch what the user typed.
 pub async fn update(livewire: laravel::container::Inject<Livewire>, request: laravel::http::Request) -> Result<Json<Value>> {
     // Only Livewire's own client is answered; to anything else the endpoint does not exist.
-    let json = request.header("content-type").is_some_and(|content_type| content_type.starts_with("application/json"));
+    let json = request.header("content-type").is_some_and(|content_type| {
+        let essence = content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+        essence == "application/json" || essence.ends_with("+json")
+    });
     if request.header("x-livewire").is_none() || !json {
         return Err(laravel::abort(404));
     }

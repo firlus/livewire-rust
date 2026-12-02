@@ -6,11 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use laravel::Result;
 use laravel::testing::prelude::*;
+use laravel::time::civil::Date;
 use laravel::view::Html;
 use livewire::LivewireServiceProvider;
 use livewire::testing::test as livewire;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::common::create;
 
@@ -124,6 +125,112 @@ impl TypedName {
     fn render(&self) -> Html {
         Html::raw("<div></div>")
     }
+}
+
+/// PHP: the anonymous component with `public int $count`, uninitialised.
+#[derive(Default, Serialize, Deserialize)]
+struct UninitializedCount {
+    count: Option<i64>,
+}
+
+#[livewire::component]
+impl UninitializedCount {
+    fn render(&self) -> Html {
+        let count = self.count.map(|count| count.to_string()).unwrap_or_default();
+
+        Html::raw(format!(r#"<div><h1 dusk="count">count: {count};</h1></div>"#))
+    }
+}
+
+/// PHP: `CountForm`.
+#[derive(Default, Serialize, Deserialize)]
+struct CountForm {
+    count: Option<i64>,
+}
+
+/// PHP: the anonymous component with `public CountForm $form`.
+#[derive(Default, Serialize, Deserialize)]
+struct WithCountForm {
+    form: CountForm,
+}
+
+#[livewire::component]
+impl WithCountForm {
+    fn render(&self) -> Html {
+        Html::raw("<div><!--  --></div>")
+    }
+}
+
+/// PHP: the anonymous component whose `mount` fills `$suits`, `$dates` and `$objects`.
+#[derive(Default, Serialize, Deserialize)]
+struct Deleting {
+    suits: Vec<UnitSuit>,
+    dates: Vec<Date>,
+    objects: Vec<Map<String, Value>>,
+}
+
+#[livewire::component]
+impl Deleting {
+    fn mount(&mut self) -> Result<()> {
+        self.suits = vec![UnitSuit::Hearts, UnitSuit::Diamonds, UnitSuit::Clubs, UnitSuit::Spades];
+        self.objects = [("foo", "bar"), ("bing", "buzz"), ("ping", "pong")]
+            .into_iter()
+            .map(|(key, value)| Map::from_iter([(key.to_owned(), json!(value))]))
+            .collect();
+        self.dates = vec!["2001-01-01".parse()?, "2002-02-02".parse()?, "2003-03-03".parse()?];
+
+        Ok(())
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div><!--  --></div>")
+    }
+}
+
+/// PHP: `BasicComponent`.
+#[derive(Default, Serialize, Deserialize)]
+struct BasicComponent {
+    name: Value,
+}
+
+#[livewire::component]
+impl BasicComponent {
+    fn render(&self) -> Html {
+        Html::raw("<div></div>")
+    }
+}
+
+/// The input of the ordinary route in [`with_a_laravel_route`].
+#[laravel::input]
+struct Named {
+    name: String,
+}
+
+/// PHP: `Route::post('laravel', fn () => 'laravel' . request()->input('name') . 'laravel')`.
+async fn laravel_route(request: laravel::http::Request) -> Result<String> {
+    let input: Named = request.parse()?;
+
+    Ok(format!("laravel{}laravel", input.name))
+}
+
+/// An application that answers Livewire updates for `BasicComponent` and has an ordinary route.
+fn with_a_laravel_route() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(LivewireServiceProvider::new().component::<BasicComponent>());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.post("/laravel", laravel_route);
+            });
+        })
+        .create()
+}
+
+/// The body of an update request for one component, as Livewire's client sends it.
+fn update_of(snapshot: &str, updates: Value, calls: Value) -> Value {
+    json!({ "components": [{ "snapshot": snapshot, "updates": updates, "calls": calls }] })
 }
 
 /// PHP: `config()->set('app.debug', true)`.
@@ -257,6 +364,109 @@ async fn method_not_found_exception_is_not_reported_when_debug_is_disabled(app: 
 
     assert!(response.status().is_client_error(), "the call should be refused, got {}", response.status());
     assert_eq!(REPORTED.load(Ordering::SeqCst), 0);
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/UnitTest.php :: test_it_restores_laravel_middleware_after_livewire_test
+#[laravel::test(app = with_a_laravel_route)]
+async fn it_restores_laravel_middleware_after_livewire_test(app: Application) -> Result<()> {
+    // Upstream's harness goes through the update route with string trimming switched off, and
+    // the test checks that it is back on afterwards. Here the route itself is posted to: it
+    // keeps what was typed, and an ordinary route still gets its input trimmed.
+    let component = livewire(BasicComponent::default()).await?.set("name", "test").await?.assert_set("name", "test");
+
+    let response = app
+        .post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(update_of(component.encoded(), json!({ "name": "    aaa    " }), json!([])))
+        .await;
+    response.assert_ok();
+    let snapshot: Value = serde_json::from_str(response.json()["components"][0]["snapshot"].as_str().expect("a snapshot"))?;
+    assert_eq!(snapshot["data"]["name"], "    aaa    ");
+
+    app.post("/laravel").form(json!({ "name": "    aaa    " })).await.assert_see("laravelaaalaravel");
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/UnitTest.php :: test_uninitialized_integer_can_be_set_to_empty_string
+#[laravel::test(app = create)]
+async fn uninitialized_integer_can_be_set_to_empty_string(_app: Application) -> Result<()> {
+    livewire(UninitializedCount::default())
+        .await?
+        .assert_see("count: ;")
+        .set("count", 1)
+        .await?
+        .assert_see("count: 1;")
+        .set("count", "")
+        .await?
+        .assert_see("count: ;");
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/UnitTest.php :: test_uninitialized_integer_in_a_form_object_can_be_set_to_empty_string
+#[laravel::test(app = create)]
+async fn uninitialized_integer_in_a_form_object_can_be_set_to_empty_string(_app: Application) -> Result<()> {
+    livewire(WithCountForm::default())
+        .await?
+        .assert_set("form.count", Value::Null)
+        .set("form.count", 1)
+        .await?
+        .assert_set("form.count", 1)
+        .set("form.count", "")
+        .await?
+        .assert_set("form.count", Value::Null);
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/UnitTest.php :: test_it_bypasses_synthesizer_hydration_when_deleting
+#[laravel::test(app = create)]
+async fn it_bypasses_synthesizer_hydration_when_deleting(_app: Application) -> Result<()> {
+    // A PHP array keeps its keys when one is unset (`[0 => .., 2 => ..]`); a list here closes
+    // the gap.
+    let component = livewire(Deleting::default())
+        .await?
+        .set("objects.1", "__rm__")
+        .await?
+        .assert_set("objects", json!([{ "foo": "bar" }, { "ping": "pong" }]))
+        .set("dates.1", "__rm__")
+        .await?
+        .assert_set("dates", ["2001-01-01".parse::<Date>()?, "2003-03-03".parse::<Date>()?])
+        .set("suits.1", "__rm__")
+        .await?
+        .assert_set("suits", [UnitSuit::Hearts, UnitSuit::Clubs, UnitSuit::Spades]);
+    assert_eq!(component.instance().suits, [UnitSuit::Hearts, UnitSuit::Clubs, UnitSuit::Spades]);
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/UnitTest.php :: test_nested_update_to_uninitialized_typed_property_returns_419_when_debug_is_disabled
+#[laravel::test(app = without_debug)]
+async fn nested_update_to_uninitialized_typed_property_returns_419_when_debug_is_disabled(app: Application) -> Result<()> {
+    let component = livewire(TypedName::default()).await?;
+
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(update_of(component.encoded(), json!({ "name.first": "Caleb" }), json!([])))
+        .await
+        .assert_status(419);
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/UnitTest.php :: test_invalid_call_method_name_returns_419_when_debug_is_disabled
+#[laravel::test(app = without_debug)]
+async fn invalid_call_method_name_returns_419_when_debug_is_disabled(app: Application) -> Result<()> {
+    let component = livewire(TypedName::default()).await?;
+
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(update_of(component.encoded(), json!({}), json!([{ "method": "|", "params": [], "metadata": {} }])))
+        .await
+        .assert_status(419);
 
     Ok(())
 }

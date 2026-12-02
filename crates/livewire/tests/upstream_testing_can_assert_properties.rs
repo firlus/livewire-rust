@@ -8,6 +8,7 @@ use laravel::testing::prelude::*;
 use laravel::view::Html;
 use livewire::testing::test as livewire;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::common::create;
 
@@ -34,6 +35,14 @@ impl PropertyTestingComponent {
 #[laravel::test(app = create)]
 async fn can_assert_basic_property_value(_app: Application) -> Result<()> {
     livewire(PropertyTestingComponent::default()).await?.assert_set("foo", "bar").set("foo", "baz").await?.assert_set("foo", "baz");
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportTesting/Tests/TestableLivewireCanAssertPropertiesUnitTest.php :: test_swallows_property_not_found_exceptions
+#[laravel::test(app = create)]
+async fn swallows_property_not_found_exceptions(_app: Application) -> Result<()> {
+    livewire(PropertyTestingComponent::default()).await?.assert_set("nonExistentProperty", Value::Null);
 
     Ok(())
 }

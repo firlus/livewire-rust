@@ -1,10 +1,18 @@
 //! Translated from upstream `src/Features/SupportLockedProperties/UnitTest.php`.
+//!
+//! Not translated:
+//! - `test_locked_property_exception_is_reported_when_debug_is_enabled` is pending: with
+//!   `APP_DEBUG=true` the server hands the error to `laravel::report`, but it carries status 419
+//!   and the framework only reports 5xx errors, so no reporter ever sees it.
 
 mod common;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use laravel::Result;
 use laravel::testing::prelude::*;
 use laravel::view::Html;
+use livewire::LivewireServiceProvider;
 use livewire::testing::test as livewire;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -120,6 +128,107 @@ async fn can_update_locked_property_with_similar_name(_app: Application) -> Resu
         .set("count2", 2)
         .await?
         .assert_set("count2", 2);
+
+    Ok(())
+}
+
+/// PHP: `SomeForm`, whose `id` is `#[Locked]`.
+#[derive(Default, Serialize, Deserialize)]
+struct SomeForm {
+    id: Option<String>,
+    foo: String,
+}
+
+/// PHP: `Component`, with a `SomeForm $form` it initialises in `mount`.
+#[derive(Default, Serialize, Deserialize)]
+struct ComponentWithForm {
+    form: SomeForm,
+}
+
+#[livewire::component(locked = ["form.id"])]
+impl ComponentWithForm {
+    fn mount(&mut self) {
+        self.form.id = Some("id".to_owned());
+    }
+
+    fn render(&self) -> Html {
+        Html::raw("<div><input type='text' wire:model='form.foo' /></div>")
+    }
+}
+
+// upstream: src/Features/SupportLockedProperties/UnitTest.php :: test_it_can_updates_form_with_locked_properties
+#[laravel::test(app = create)]
+async fn it_can_updates_form_with_locked_properties(_app: Application) -> Result<()> {
+    let component = livewire(ComponentWithForm::default())
+        .await?
+        .set("form.foo", "bar")
+        .await?
+        .assert_set("form.foo", "bar")
+        .assert_set("form.id", "id")
+        .assert_ok();
+
+    // Not in upstream's test: the lock next to `foo` is in force.
+    let Err(error) = component.set("form.id", "other").await else { panic!("a locked property should not be settable") };
+    assert!(error.is::<livewire::CannotUpdateLockedProperty>());
+
+    Ok(())
+}
+
+/// How many `CannotUpdateLockedProperty` errors the application of [`without_debug`] reported.
+static REPORTED_WITHOUT_DEBUG: AtomicUsize = AtomicUsize::new(0);
+
+/// An application with `APP_DEBUG` off that answers the update endpoint for `LockedCount` and
+/// counts the locked-property errors it reports. PHP: `config()->set('app.debug', false)`.
+fn without_debug() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("APP_DEBUG", "false")
+        .with_providers(|providers| {
+            providers.add(LivewireServiceProvider::new().component::<LockedCount>());
+        })
+        .with_errors(|errors, _| {
+            errors.report(|_: &livewire::CannotUpdateLockedProperty| {
+                REPORTED_WITHOUT_DEBUG.fetch_add(1, Ordering::SeqCst);
+            });
+        })
+        .create()
+}
+
+/// PHP: the body of the update request, with `updates: ['count' => 2]`.
+fn update_count(snapshot: &str) -> Value {
+    json!({ "components": [{ "snapshot": snapshot, "updates": { "count": 2 }, "calls": [] }] })
+}
+
+// upstream: src/Features/SupportLockedProperties/UnitTest.php :: test_updating_locked_property_returns_419_in_production
+#[laravel::test(app = without_debug)]
+async fn updating_locked_property_returns_419_in_production(app: Application) -> Result<()> {
+    assert!(!laravel::config().app.debug);
+    let component = livewire(LockedCount { count: 1 }).await?;
+
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(update_count(component.encoded()))
+        .await
+        .assert_status(419);
+
+    Ok(())
+}
+
+// upstream: src/Features/SupportLockedProperties/UnitTest.php :: test_locked_property_exception_is_not_reported_when_debug_is_disabled
+#[laravel::test(app = without_debug)]
+async fn locked_property_exception_is_not_reported_when_debug_is_disabled(app: Application) -> Result<()> {
+    assert!(!laravel::config().app.debug);
+    // Upstream hands a `CannotUpdateLockedPropertyException` to the exception handler directly;
+    // here the error is raised by a request that sets the locked property.
+    let component = livewire(LockedCount { count: 1 }).await?;
+
+    app.post(livewire::UPDATE_URI)
+        .header("X-Livewire", "true")
+        .json(update_count(component.encoded()))
+        .await
+        .assert_error::<livewire::CannotUpdateLockedProperty>()
+        .assert_not_reported::<livewire::CannotUpdateLockedProperty>();
+    assert_eq!(REPORTED_WITHOUT_DEBUG.load(Ordering::SeqCst), 0);
 
     Ok(())
 }

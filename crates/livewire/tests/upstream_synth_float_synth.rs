@@ -155,3 +155,25 @@ async fn can_hydrate_float_or_string(_app: Application) -> Result<()> {
 
     Ok(())
 }
+
+// upstream: src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php :: test_hydrated_component_with_empty_string_returns_null
+#[laravel::test(app = create)]
+async fn hydrated_component_with_empty_string_returns_null(_app: Application) -> Result<()> {
+    let component = livewire(ComponentWithNullableFloat::default()).await?.set("floatField", "").await?.assert_set("floatField", Value::Null);
+    assert_eq!(component.instance().float_field, None);
+
+    Ok(())
+}
+
+// upstream: src/Mechanisms/HandleComponents/Synthesizers/Tests/FloatSynthUnitTest.php :: test_hydrated_form_with_empty_string_returns_null
+#[laravel::test(app = create)]
+async fn hydrated_form_with_empty_string_returns_null(_app: Application) -> Result<()> {
+    let component = livewire(FormComponentWithNullableFloat::default())
+        .await?
+        .set("form.floatField", "")
+        .await?
+        .assert_set("form.floatField", Value::Null);
+    assert_eq!(component.instance().form.float_field, None);
+
+    Ok(())
+}

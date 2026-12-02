@@ -419,7 +419,9 @@ impl<C: Component> Testable<C> {
     pub fn assert_has_errors(self, paths: &[&str]) -> Self {
         assert!(!self.errors.is_empty(), "Component has no errors.");
         for path in paths {
-            assert!(self.errors.contains_key(*path), "expected an error for `{path}`, got {:?}", self.errors);
+            // A `*` in the path stands for any key, as in `items.*.name`.
+            let found = self.errors.keys().any(|key| crate::validation::pattern_matches(path, key));
+            assert!(found, "expected an error for `{path}`, got {:?}", self.errors);
         }
         self
     }
@@ -458,7 +460,8 @@ impl<C: Component> Testable<C> {
     /// Asserts that a property has no error.
     #[track_caller]
     pub fn assert_has_no_error(self, path: &str) -> Self {
-        assert!(!self.errors.contains_key(path), "Component has error: {path}");
+        let found = self.errors.keys().any(|key| crate::validation::pattern_matches(path, key));
+        assert!(!found, "Component has error: {path}");
         self
     }
 
@@ -477,6 +480,8 @@ impl<C: Component> Testable<C> {
         let mut expected: Vec<&str> = paths.to_vec();
         expected.sort_unstable();
         let actual: Vec<&str> = self.errors.keys().map(String::as_str).collect();
+        let unexpected: Vec<&&str> = actual.iter().filter(|path| !expected.contains(path)).collect();
+        assert!(unexpected.is_empty(), "Component has unexpected errors: {unexpected:?}");
         assert_eq!(actual, expected, "the properties with errors");
         self
     }

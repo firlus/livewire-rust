@@ -90,7 +90,11 @@ impl ChecksumFailures {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(times) = failures.get_mut(&address) else { return 0 };
         times.retain(|time| time.elapsed() < window);
-        times.len()
+        let count = times.len();
+        if count == 0 {
+            failures.remove(&address);
+        }
+        count
     }
 
     pub(crate) fn record(&self, address: IpAddr) {

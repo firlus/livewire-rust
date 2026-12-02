@@ -56,7 +56,7 @@ impl UnsafeComponentStub {
     }
 }
 
-/// PHP: `LifecycleMethodStub`, without its `exception` hook (see the report: pending).
+/// PHP: `LifecycleMethodStub`.
 #[derive(Serialize, Deserialize)]
 struct LifecycleMethodStub {
     name: String,
@@ -87,6 +87,10 @@ impl LifecycleMethodStub {
     pub fn rendering(&mut self) {}
 
     pub fn rendered(&mut self) {}
+
+    pub fn exception(&mut self, _error: &laravel::Error) -> bool {
+        false
+    }
 
     pub fn hydrate_property_name(&mut self) {}
 
@@ -289,6 +293,12 @@ async fn cannot_call_rendering_from_frontend(_app: Application) -> Result<()> {
 #[laravel::test(app = create)]
 async fn cannot_call_rendered_from_frontend(_app: Application) -> Result<()> {
     assert_not_callable::<LifecycleMethodStub>("rendered").await
+}
+
+// upstream: src/Tests/ComponentsAreSecureUnitTest.php :: test_cannot_call_exception_from_frontend
+#[laravel::test(app = create)]
+async fn cannot_call_exception_from_frontend(_app: Application) -> Result<()> {
+    assert_not_callable::<LifecycleMethodStub>("exception").await
 }
 
 // upstream: src/Tests/ComponentsAreSecureUnitTest.php :: test_cannot_call_hydrate_property_variant_from_frontend

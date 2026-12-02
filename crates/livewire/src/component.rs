@@ -328,11 +328,21 @@ pub(crate) fn set_path(state: &mut Map<String, Value>, path: &str, value: Value)
 
     let mut target = state.get_mut(first).ok_or_else(invalid)?;
     for segment in segments {
-        let index = segment.parse::<usize>().ok().filter(|_| target.is_array());
+        // Only an index written the plain way counts as one: `0`, not `00` or `+0`. Anything
+        // else would name the same element under a spelling that locks don't recognise.
+        let index = segment.parse::<usize>().ok().filter(|index| target.is_array() && index.to_string() == segment);
+        if target.is_array() && index.is_none() && segment.starts_with(|first: char| first.is_ascii_digit() || first == '+') {
+            return Err(invalid());
+        }
         target = if let Some(index) = index {
             let Value::Array(items) = target else { unreachable!() };
-            if index >= items.len() {
-                items.resize(index + 1, Value::Null);
+            // A list grows one element at a time. A far-off index would make the server
+            // allocate everything in between.
+            if index > items.len() {
+                return Err(invalid());
+            }
+            if index == items.len() {
+                items.push(Value::Null);
             }
             &mut items[index]
         } else {
@@ -371,12 +381,12 @@ mod tests {
         let mut state = state();
         set_path(&mut state, "count", json!(2)).unwrap();
         set_path(&mut state, "data.items.0.title", json!("b")).unwrap();
-        set_path(&mut state, "data.items.2.title", json!("c")).unwrap();
+        set_path(&mut state, "data.items.1.title", json!("c")).unwrap();
         set_path(&mut state, "data.meta.draft", json!(true)).unwrap();
 
         assert_eq!(
             Value::Object(state),
-            json!({ "count": 2, "data": { "items": [{ "title": "b" }, null, { "title": "c" }], "meta": { "draft": true } } })
+            json!({ "count": 2, "data": { "items": [{ "title": "b" }, { "title": "c" }], "meta": { "draft": true } } })
         );
     }
 
@@ -386,6 +396,11 @@ mod tests {
 
         assert!(set_path(&mut state, "admin", json!(true)).is_err());
         assert!(set_path(&mut state, "", json!(true)).is_err());
+        // A list only grows by one, and only a plainly written index names an element.
+        assert!(set_path(&mut state, "data.items.5", json!(1)).is_err());
+        assert!(set_path(&mut state, "data.items.18446744073709551615", json!(1)).is_err());
+        assert!(set_path(&mut state, "data.items.00.title", json!("x")).is_err());
+        assert!(set_path(&mut state, "data.items.+0.title", json!("x")).is_err());
         // A text key turns a list into a map keyed by position.
         set_path(&mut state, "data.items.x", json!(true)).unwrap();
         assert_eq!(state["data"]["items"], json!({ "0": { "title": "a" }, "x": true }));
