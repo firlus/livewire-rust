@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::view::Html;
 use laravel::testing::prelude::*;
-use livewire::{Component, Context, Effects, Errors, LivewireServiceProvider, Rules, Url};
+use livewire::{Component, Context, Effects, Errors, LivewireServiceProvider, Paginators, Rules, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -524,4 +524,64 @@ async fn a_disabled_depth_limit_still_has_a_ceiling() -> laravel::Result<()> {
         Ok(())
     })
     .await
+}
+
+/// A paginated list.
+#[derive(Default, Serialize, Deserialize)]
+struct Posts {
+    paginators: Paginators,
+}
+
+#[livewire::component(name = "posts", pagination)]
+impl Posts {
+    fn render(&self) -> Html {
+        Html::raw(format!("<div>Page {}</div>", self.paginators.page()))
+    }
+}
+
+#[laravel::test(app = create)]
+async fn a_paginated_component_changes_page_and_keeps_it_in_the_url(_app: Application) -> laravel::Result<()> {
+    let posts = livewire::testing::test_with_query(Posts::default(), "page=3").await?.assert_see("Page 3");
+    assert_eq!(posts.effects()["url"]["paginators.page"], json!({ "as": "page", "use": "push", "alwaysShow": false, "except": null }));
+
+    posts
+        .call("nextPage", [])
+        .await?
+        .assert_see("Page 4")
+        .call("previousPage", [])
+        .await?
+        .call("previousPage", [])
+        .await?
+        .assert_see("Page 2")
+        .call("gotoPage", [json!(9)])
+        .await?
+        .assert_set("paginators.page", 9)
+        .call("resetPage", [])
+        .await?
+        .assert_see("Page 1")
+        .call("previousPage", [])
+        .await?
+        .assert_see("Page 1");
+
+    // A page that is not a number falls back to the first.
+    livewire::testing::test_with_query(Posts::default(), "page=abc").await?.assert_see("Page 1");
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_snapshot_only_works_on_the_origin_it_was_rendered_on(app: Application) {
+    let page = app.get("/counter").await;
+    let snapshot = snapshot_in(&page.text());
+    assert!(snapshot.contains("\"origin\":\"http://") && snapshot.contains("\"path\":\"counter\""));
+    let update = json!({ "components": [{ "snapshot": snapshot, "updates": {}, "calls": [{ "method": "increment", "params": [] }] }] });
+
+    app.post("/livewire/update").header("X-Livewire", "true").with_cookies_from(&page).json(update.clone()).await.assert_ok();
+    app.post("/livewire/update")
+        .header("X-Livewire", "true")
+        .header("Host", "other.example")
+        .with_cookies_from(&page)
+        .json(update)
+        .await
+        .assert_not_found();
 }

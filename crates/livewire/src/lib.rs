@@ -21,6 +21,7 @@ mod config;
 mod effects;
 mod guard;
 mod nested;
+pub mod pagination;
 mod props;
 #[doc(hidden)]
 pub mod __private;
@@ -50,6 +51,7 @@ pub use crate::guard::{
     CannotUpdateLockedProperty, CorruptComponentPayload, MethodNotFound, PathTooDeep, PayloadTooLarge, TooManyCalls,
     TooManyComponents, TooManyInvalidRequests,
 };
+pub use crate::pagination::Paginators;
 pub use crate::props::{all, except, fill, only, pull, pull_all, reset, reset_all, reset_except};
 pub use crate::session::session;
 pub use crate::snapshot::{Snapshot, dehydrate, hydrate};
@@ -278,6 +280,12 @@ impl Livewire {
         let state = uploads::with_key_sync(&self.key, || AnyComponent::state(&component))?;
         let mut snapshot = Snapshot::new(&id, C::NAME, &state);
         snapshot.memo.insert("children".into(), nested.for_memo(true));
+        // The snapshot remembers where it was rendered, so it can't be replayed against
+        // another site that happens to share this application.
+        if let Some((origin, path)) = session::place() {
+            snapshot.memo.insert("origin".into(), Value::String(origin));
+            snapshot.memo.insert("path".into(), Value::String(path.trim_start_matches('/').to_owned()));
+        }
         let mut sent = Map::new();
         if lazy {
             snapshot.memo.insert("lazyLoaded".into(), Value::Bool(false));
@@ -400,6 +408,11 @@ impl Livewire {
         calls: &[Call],
     ) -> Result<Updated> {
         let name = snapshot.name().to_owned();
+        if let (Some(rendered_on), Some((origin, _))) = (snapshot.memo.get("origin").and_then(Value::as_str), session::place())
+            && rendered_on != origin
+        {
+            return Err(abort_with(404, "The component was rendered on another origin."));
+        }
         if let Some(max) = self.config.max_calls
             && calls.len() > max
         {
@@ -575,7 +588,7 @@ fn read_url_properties<C: Component>(component: &mut C, query: &Map<String, Valu
     for url in C::URL {
         let Some(parameter) = url::parameter(query, url.name()) else { continue };
         let state = AnyComponent::state(component)?;
-        let current = state.get(url.property).cloned().unwrap_or(Value::Null);
+        let current = url.property.split('.').try_fold(&Value::Object(state.clone()), |value, segment| value.get(segment)).cloned().unwrap_or(Value::Null);
 
         for candidate in url::candidates(parameter, &current) {
             let mut state = state.clone();

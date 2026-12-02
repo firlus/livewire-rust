@@ -14,6 +14,7 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     let mut url: Option<syn::ExprArray> = None;
     let mut reactive: Vec<LitStr> = Vec::new();
     let mut refresh_on: Vec<LitStr> = Vec::new();
+    let mut pagination = false;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
             name = Some(meta.value()?.parse()?);
@@ -29,6 +30,9 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
             for element in list.elems {
                 reactive.push(syn::parse2(quote!(#element))?);
             }
+            Ok(())
+        } else if meta.path.is_ident("pagination") {
+            pagination = true;
             Ok(())
         } else if meta.path.is_ident("refresh_on") {
             let list: syn::ExprArray = meta.value()?.parse()?;
@@ -71,7 +75,7 @@ pub fn component(arguments: TokenStream, input: TokenStream) -> TokenStream {
     // Events that only make the component render again. PHP: a class-level `#[On('event')]`.
     listeners.extend(refresh_on.into_iter().map(|event| (event, "$refresh".to_owned())));
 
-    match expand(&block, name, &locked, &reactive, &listeners, &renderless, url.as_ref()) {
+    match expand(&block, name, &locked, &reactive, &listeners, &renderless, url.as_ref(), pagination) {
         Ok(tokens) => tokens.into(),
         Err(error) => {
             let error = error.to_compile_error();
@@ -88,6 +92,7 @@ fn expand(
     listeners: &[(LitStr, String)],
     renderless: &[String],
     url: Option<&syn::ExprArray>,
+    pagination: bool,
 ) -> syn::Result<Tokens> {
     if let Some((_, path, _)) = &block.trait_ {
         return Err(syn::Error::new_spanned(path, "`#[livewire::component]` goes on an inherent `impl` block"));
@@ -250,9 +255,34 @@ fn expand(
             quote!((#method, &[#(#names),*]))
         });
 
-    let url = url.map(|url| {
-        let elements = url.elems.iter();
-        quote!(const URL: &'static [::livewire::Url] = &[#(#elements),*];)
+    // A paginated component also keeps its page in the URL, with a history entry per page.
+    let page_url = pagination.then(|| quote!(::livewire::Url::new("paginators.page").alias("page").history()));
+    let url = (url.is_some() || pagination).then(|| {
+        let elements = url.into_iter().flat_map(|url| url.elems.iter());
+        let page_url = page_url.iter();
+        quote!(const URL: &'static [::livewire::Url] = &[#(#elements,)* #(#page_url),*];)
+    });
+    // What the browser calls to change page. The page numbers live in the `paginators` field.
+    let pagination_methods = pagination.then(|| {
+        quote! {
+            "nextPage" => {
+                self.paginators.next_page(&::livewire::pagination::page_name(params.first()));
+                ::core::result::Result::Ok(::livewire::__private::Value::Null)
+            }
+            "previousPage" => {
+                self.paginators.previous_page(&::livewire::pagination::page_name(params.first()));
+                ::core::result::Result::Ok(::livewire::__private::Value::Null)
+            }
+            "gotoPage" | "setPage" => {
+                let page = ::livewire::pagination::page_number(params.first().unwrap_or(&::livewire::__private::Value::Null));
+                self.paginators.set_page(page, &::livewire::pagination::page_name(params.get(1)));
+                ::core::result::Result::Ok(::livewire::__private::Value::Null)
+            }
+            "resetPage" => {
+                self.paginators.reset_page(&::livewire::pagination::page_name(params.first()));
+                ::core::result::Result::Ok(::livewire::__private::Value::Null)
+            }
+        }
     });
     let exception = named("exception").map(|function| {
         let ident = &function.sig.ident;
@@ -311,6 +341,7 @@ fn expand(
                 let _ = (&params, &effects);
                 match method {
                     #(#methods)*
+                    #pagination_methods
                     _ => ::core::result::Result::Err(::livewire::unknown_method(<Self as ::livewire::Component>::NAME, method)),
                 }
             }
